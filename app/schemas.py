@@ -1,3 +1,7 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
@@ -42,3 +46,55 @@ class GroupSummary(BaseModel):
 
     id: int
     name: str
+
+
+# ---------- Expenses ----------
+
+class SplitEntry(BaseModel):
+    user_id: int
+    amount_paise: int | None = Field(default=None, gt=0)  # used for "exact"
+    percentage: Decimal | None = Field(default=None, gt=0, le=100)  # used for "percentage"
+
+
+class ExpenseCreate(BaseModel):
+    description: str = Field(min_length=1, max_length=255)
+    amount_paise: int = Field(gt=0, description="Total in paise. Rs 500 = 50000")
+    paid_by: int | None = None  # defaults to the logged-in user
+    split_type: Literal["equal", "exact", "percentage"]
+    # equal: optional (empty = all group members). exact/percentage: required.
+    splits: list[SplitEntry] = []
+
+
+class SplitOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    user_id: int
+    share_paise: int
+
+
+class ExpenseOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    group_id: int
+    paid_by: int
+    description: str
+    amount_paise: int
+    split_type: str
+    created_at: datetime
+    splits: list[SplitOut]
+
+
+# ---------- Balances & settlement ----------
+class BalanceOut(BaseModel):
+    user_id: int
+    name: str
+    balance_paise: int  # positive = gets money back, negative = owes money
+
+
+class SettlementOut(BaseModel):
+    from_user_id: int
+    from_name: str
+    to_user_id: int
+    to_name: str
+    amount_paise: int
