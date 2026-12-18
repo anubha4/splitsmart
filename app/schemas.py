@@ -98,3 +98,13 @@ class SettlementOut(BaseModel):
     to_user_id: int
     to_name: str
     amount_paise: int
+
+
+# ---------- Currency conversion ----------
+class ConversionOut(BaseModel):
+    amount: Decimal
+    from_currency: str
+    to_currency: str
+    rate: Decimal
+    amount_paise: int
+    source: str = "Exchange rates: Frankfurter (frankfurter.dev)"

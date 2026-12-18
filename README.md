@@ -12,10 +12,11 @@ Built with **Python, FastAPI, SQLAlchemy and SQLite**, with JWT authentication a
 - Per-person **balances** for a group
 - **Settlement suggestions**: the fewest-possible-style payments to clear all debts, using a heap-based greedy algorithm
 - Paginated expense history
+- **Currency conversion** using the free Frankfurter exchange-rate API (foreign amount to INR paise), with timeout, error handling and in-memory caching
 - Interactive API docs (Swagger UI) at `/docs`
 
 ## Tech stack
-Python 3 · FastAPI · SQLAlchemy 2.0 · SQLite · Pydantic · PyJWT · passlib (bcrypt) · pytest
+Python 3 · FastAPI · SQLAlchemy 2.0 · SQLite · Pydantic · PyJWT · passlib (bcrypt) · httpx · pytest
 
 ## Project structure
 ```
@@ -25,10 +26,11 @@ app/
 ├── models.py          # users, groups, group_members, expenses, splits
 ├── schemas.py         # Pydantic request/response models
 ├── auth.py            # password hashing, JWT creation, get_current_user
-├── routers/           # auth, groups, expenses, balances endpoints
+├── routers/           # auth, groups, expenses, balances, currency endpoints
 └── services/
     ├── splits.py      # equal / exact / percentage split logic
-    └── settlement.py  # net balances and debt simplification
+    ├── settlement.py  # net balances and debt simplification
+    └── currency.py    # external exchange-rate API client with caching
 tests/                 # unit tests and API tests (pytest)
 ```
 
@@ -60,6 +62,7 @@ pytest
 | GET | `/groups/{id}/expenses?skip=0&limit=20` | Paginated expense list |
 | GET | `/groups/{id}/balances` | Net balance of each member |
 | GET | `/groups/{id}/settle` | Simplified payments to settle the group |
+| GET | `/currency/convert?amount=10&from_currency=USD` | Convert a foreign amount to INR paise (external API) |
 
 Amounts are sent in **paise** (Rs 500 = `50000`).
 
@@ -72,6 +75,7 @@ Amounts are sent in **paise** (Rs 500 = `50000`).
 - **Indexes** on foreign keys and `created_at`, **aggregate queries** (`SUM ... GROUP BY`) for balances,
   and `selectinload` to avoid the N+1 query problem in the expense list.
 - **Authorization is separate from authentication**: a logged-in user still gets `403` for groups they do not belong to.
+- **External API calls are defensive**: 5-second timeout, errors mapped to clean HTTP responses (400 unknown currency, 502 service down), and rates cached for an hour. Tests mock the API so they never depend on the network.
 - **Business logic is kept in pure functions** (`services/`), separate from the database, so it is easy to test.
 
 ## Settlement algorithm
@@ -86,7 +90,8 @@ is NP-hard), but it always settles everyone with at most `n - 1` payments.
 
 ## Possible improvements
 - Docker setup and deployment
-- External API integration (currency conversion or email notifications)
+- Store a currency on each expense and convert automatically (today the conversion is a separate endpoint)
+- Email notifications
 - Edit and delete expenses
 - PostgreSQL and database migrations (Alembic)
 
