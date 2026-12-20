@@ -11,6 +11,7 @@ Built with **Python, FastAPI, SQLAlchemy and SQLite**, with JWT authentication a
 - Add expenses with three split types: **equal, exact and percentage**
 - Per-person **balances** for a group
 - **Settlement suggestions**: the fewest-possible-style payments to clear all debts, using a heap-based greedy algorithm
+- Edit and delete expenses (only the payer or the group creator)
 - Paginated expense history
 - **Currency conversion** using the free Frankfurter exchange-rate API (foreign amount to INR paise), with timeout, error handling and in-memory caching
 - Interactive API docs (Swagger UI) at `/docs`
@@ -22,6 +23,7 @@ Python 3 · FastAPI · SQLAlchemy 2.0 · SQLite · Pydantic · PyJWT · passlib 
 ```
 app/
 ├── main.py            # FastAPI app and router registration
+├── config.py          # settings from environment variables / .env
 ├── database.py        # engine, session, get_db dependency
 ├── models.py          # users, groups, group_members, expenses, splits
 ├── schemas.py         # Pydantic request/response models
@@ -43,6 +45,23 @@ uvicorn app.main:app --reload
 ```
 Open http://127.0.0.1:8000/docs
 
+## Configuration
+Settings come from environment variables or a local `.env` file (copy `.env.example`).
+In `ENVIRONMENT=production` the app refuses to start with the default `SECRET_KEY`.
+
+## Run with Docker
+```
+# .env must contain a private SECRET_KEY
+docker compose up --build
+```
+This starts the API and a PostgreSQL database. Open http://localhost:8000/docs
+
+## Deploy (Render)
+1. Create a free PostgreSQL database on Render and copy its internal database URL.
+2. Create a Web Service from this GitHub repo with the **Docker** runtime.
+3. Set the environment variables `ENVIRONMENT=production`, `SECRET_KEY` (a long random string) and `DATABASE_URL`.
+4. Set the health check path to `/health`.
+
 ## Run the tests
 ```
 pytest
@@ -60,6 +79,8 @@ pytest
 | POST | `/groups/{id}/members` | Add a member by email |
 | POST | `/groups/{id}/expenses` | Add an expense (equal / exact / percentage) |
 | GET | `/groups/{id}/expenses?skip=0&limit=20` | Paginated expense list |
+| PUT | `/groups/{id}/expenses/{expense_id}` | Replace an expense (payer or group creator) |
+| DELETE | `/groups/{id}/expenses/{expense_id}` | Delete an expense (payer or group creator) |
 | GET | `/groups/{id}/balances` | Net balance of each member |
 | GET | `/groups/{id}/settle` | Simplified payments to settle the group |
 | GET | `/currency/convert?amount=10&from_currency=USD` | Convert a foreign amount to INR paise (external API) |
@@ -89,11 +110,9 @@ This greedy approach does not always give the absolute minimum number of payment
 is NP-hard), but it always settles everyone with at most `n - 1` payments.
 
 ## Possible improvements
-- Docker setup and deployment
 - Store a currency on each expense and convert automatically (today the conversion is a separate endpoint)
 - Email notifications
-- Edit and delete expenses
-- PostgreSQL and database migrations (Alembic)
+- Database migrations (Alembic)
 
 ## Author
 Anubha Mittal · [GitHub](https://github.com/anubha4) · [LinkedIn](https://linkedin.com/in/anubha-mittal04)

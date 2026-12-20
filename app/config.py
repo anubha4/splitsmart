@@ -16,6 +16,15 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./splitsmart.db"
 
     @model_validator(mode="after")
+    def use_psycopg_driver_for_postgres(self):
+        # Hosting platforms hand out "postgres://..." or "postgresql://..." URLs.
+        # SQLAlchemy needs to be told which driver to use, so we add it here.
+        for prefix in ("postgres://", "postgresql://"):
+            if self.database_url.startswith(prefix):
+                self.database_url = "postgresql+psycopg://" + self.database_url[len(prefix):]
+        return self
+
+    @model_validator(mode="after")
     def refuse_default_secret_in_production(self):
         # Fail fast: a public app must never run with the well-known development key.
         if self.environment == "production" and self.secret_key == DEFAULT_SECRET_KEY:
