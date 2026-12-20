@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth import get_current_user
 from app.database import get_db
-from app.models import Expense, GroupMember, Split, User
+from app.models import Expense, Group, GroupMember, Split, User
 from app.routers.groups import get_group_for_member
 from app.schemas import ExpenseCreate, ExpenseOut
 from app.services.splits import (
@@ -39,15 +39,10 @@ def calculate_shares(data: ExpenseCreate, member_ids: list[int]) -> dict[int, in
     return split_percentage(data.amount_paise, {e.user_id: e.percentage for e in entries})
 
 
-@router.post("", response_model=ExpenseOut, status_code=status.HTTP_201_CREATED)
-def add_expense(
-    group_id: int,
-    data: ExpenseCreate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    get_group_for_member(group_id, current_user, db)  # 404 / 403 checks
-
+def validate_expense(
+    data: ExpenseCreate, group_id: int, current_user: User, db: Session
+) -> tuple[int, dict[int, int]]:
+    """Shared by create and edit. Returns (paid_by, {user_id: share}) or raises 400."""
     member_ids = list(
         db.scalars(select(GroupMember.user_id).where(GroupMember.group_id == group_id))
     )
@@ -65,6 +60,34 @@ def add_expense(
         raise HTTPException(
             status_code=400, detail=f"Users {outsiders} are not members of this group"
         )
+    return paid_by, shares
+
+
+def get_expense_in_group(expense_id: int, group: Group, db: Session) -> Expense:
+    expense = db.get(Expense, expense_id)
+    if expense is None or expense.group_id != group.id:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    return expense
+
+
+def require_can_modify(expense: Expense, group: Group, user: User) -> None:
+    """Only the person who paid, or the group's creator, may edit or delete."""
+    if user.id not in (expense.paid_by, group.created_by):
+        raise HTTPException(
+            status_code=403,
+            detail="Only the payer or the group creator can change this expense",
+        )
+
+
+@router.post("", response_model=ExpenseOut, status_code=status.HTTP_201_CREATED)
+def add_expense(
+    group_id: int,
+    data: ExpenseCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    get_group_for_member(group_id, current_user, db)  # 404 / 403 checks
+    paid_by, shares = validate_expense(data, group_id, current_user, db)
 
     # One transaction: the expense and all its splits are saved together, or not at all.
     expense = Expense(
@@ -100,3 +123,44 @@ def list_expenses(
         .limit(limit)
     )
     return db.scalars(stmt).all()
+
+
+@router.put("/{expense_id}", response_model=ExpenseOut)
+def edit_expense(
+    group_id: int,
+    expense_id: int,
+    data: ExpenseCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Replace an expense completely (same body as creating one)."""
+    group = get_group_for_member(group_id, current_user, db)
+    expense = get_expense_in_group(expense_id, group, db)
+    require_can_modify(expense, group, current_user)
+    paid_by, shares = validate_expense(data, group_id, current_user, db)
+
+    expense.paid_by = paid_by
+    expense.description = data.description
+    expense.amount_paise = data.amount_paise
+    expense.split_type = data.split_type
+    # delete-orphan cascade removes the old splits when we replace the list
+    expense.splits = [Split(user_id=uid, share_paise=share) for uid, share in shares.items()]
+    db.commit()
+    db.refresh(expense)
+    return expense
+
+
+@router.delete("/{expense_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_expense(
+    group_id: int,
+    expense_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    group = get_group_for_member(group_id, current_user, db)
+    expense = get_expense_in_group(expense_id, group, db)
+    require_can_modify(expense, group, current_user)
+
+    db.delete(expense)  # its splits are deleted too (cascade)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
