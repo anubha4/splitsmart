@@ -5,6 +5,8 @@ A backend API for splitting shared expenses within a group (like Splitwise), wit
 
 Built with **Python, FastAPI, SQLAlchemy and SQLite**, with JWT authentication and a pytest test suite.
 
+**Live demo:** https://splitsmart-3w28.onrender.com/docs
+
 ## Features
 - Register and log in with **JWT authentication** (passwords hashed with bcrypt)
 - Create groups and add members by email, with **members-only access control**
