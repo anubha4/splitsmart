@@ -66,6 +66,16 @@ This starts the API and a PostgreSQL database. Open http://localhost:8000/docs
 3. Set the environment variables `ENVIRONMENT=production`, `SECRET_KEY` (a long random string) and `DATABASE_URL`.
 4. Set the health check path to `/health`.
 
+## Database migrations
+Schema changes are managed with Alembic.
+
+```
+alembic upgrade head                           # apply all migrations
+alembic revision --autogenerate -m "message"   # create a migration after changing models.py
+```
+
+A test fails if the models and the migrations get out of sync. The Docker image runs `alembic upgrade head` on start.
+
 ## Run the tests
 ```
 pytest
