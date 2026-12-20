@@ -1,5 +1,7 @@
 # SplitSmart
 
+![Tests](https://github.com/anubha4/splitsmart/actions/workflows/tests.yml/badge.svg)
+
 A backend API for splitting shared expenses within a group (like Splitwise), with a
 **debt-simplification algorithm** that reduces the number of payments needed to settle up.
 
