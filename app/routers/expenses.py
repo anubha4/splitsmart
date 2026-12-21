@@ -7,6 +7,11 @@ from app.database import get_db
 from app.models import Expense, Group, GroupMember, Split, User
 from app.routers.groups import get_group_for_member
 from app.schemas import ExpenseCreate, ExpenseOut
+from app.services.currency import (
+    RateServiceUnavailable,
+    UnsupportedCurrency,
+    convert_to_paise,
+)
 from app.services.splits import (
     SplitError,
     split_equal,
@@ -17,7 +22,33 @@ from app.services.splits import (
 router = APIRouter(prefix="/groups/{group_id}/expenses", tags=["expenses"])
 
 
-def calculate_shares(data: ExpenseCreate, member_ids: list[int]) -> dict[int, int]:
+def resolve_amount(data: ExpenseCreate) -> dict:
+    """Work out the INR paise total (and conversion details for foreign currencies)."""
+    currency = data.currency.upper()
+    if currency == "INR":
+        return {"total_paise": data.amount_paise, "currency": "INR",
+                "original_amount_minor": None, "exchange_rate": None}
+
+    if data.split_type == "exact":
+        raise HTTPException(
+            status_code=400,
+            detail="Exact splits are only supported for INR expenses; use equal or percentage",
+        )
+    try:
+        rate, paise = convert_to_paise(data.amount, currency)
+    except UnsupportedCurrency as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except RateServiceUnavailable as error:
+        raise HTTPException(status_code=502, detail=str(error))
+
+    original_minor = int((data.amount * 100).to_integral_value())
+    return {"total_paise": paise, "currency": currency,
+            "original_amount_minor": original_minor, "exchange_rate": rate}
+
+
+def calculate_shares(
+    data: ExpenseCreate, total_paise: int, member_ids: list[int]
+) -> dict[int, int]:
     """Turn the request into {user_id: share_in_paise}."""
     entries = data.splits
     user_ids = [e.user_id for e in entries]
@@ -26,23 +57,23 @@ def calculate_shares(data: ExpenseCreate, member_ids: list[int]) -> dict[int, in
 
     if data.split_type == "equal":
         participants = user_ids or member_ids
-        return split_equal(data.amount_paise, participants)
+        return split_equal(total_paise, participants)
 
     if data.split_type == "exact":
         if any(e.amount_paise is None for e in entries):
             raise SplitError("Every split needs amount_paise for an exact split")
-        return split_exact(data.amount_paise, {e.user_id: e.amount_paise for e in entries})
+        return split_exact(total_paise, {e.user_id: e.amount_paise for e in entries})
 
     # percentage
     if any(e.percentage is None for e in entries):
         raise SplitError("Every split needs a percentage for a percentage split")
-    return split_percentage(data.amount_paise, {e.user_id: e.percentage for e in entries})
+    return split_percentage(total_paise, {e.user_id: e.percentage for e in entries})
 
 
 def validate_expense(
     data: ExpenseCreate, group_id: int, current_user: User, db: Session
-) -> tuple[int, dict[int, int]]:
-    """Shared by create and edit. Returns (paid_by, {user_id: share}) or raises 400."""
+) -> tuple[int, dict, dict[int, int]]:
+    """Shared by create and edit. Returns (paid_by, amount_info, {user_id: share})."""
     member_ids = list(
         db.scalars(select(GroupMember.user_id).where(GroupMember.group_id == group_id))
     )
@@ -50,8 +81,9 @@ def validate_expense(
     if paid_by not in member_ids:
         raise HTTPException(status_code=400, detail="Payer is not a member of this group")
 
+    amount_info = resolve_amount(data)
     try:
-        shares = calculate_shares(data, member_ids)
+        shares = calculate_shares(data, amount_info["total_paise"], member_ids)
     except SplitError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
@@ -60,7 +92,7 @@ def validate_expense(
         raise HTTPException(
             status_code=400, detail=f"Users {outsiders} are not members of this group"
         )
-    return paid_by, shares
+    return paid_by, amount_info, shares
 
 
 def get_expense_in_group(expense_id: int, group: Group, db: Session) -> Expense:
@@ -87,15 +119,18 @@ def add_expense(
     current_user: User = Depends(get_current_user),
 ):
     get_group_for_member(group_id, current_user, db)  # 404 / 403 checks
-    paid_by, shares = validate_expense(data, group_id, current_user, db)
+    paid_by, amount_info, shares = validate_expense(data, group_id, current_user, db)
 
     # One transaction: the expense and all its splits are saved together, or not at all.
     expense = Expense(
         group_id=group_id,
         paid_by=paid_by,
         description=data.description,
-        amount_paise=data.amount_paise,
+        amount_paise=amount_info["total_paise"],
         split_type=data.split_type,
+        currency=amount_info["currency"],
+        original_amount_minor=amount_info["original_amount_minor"],
+        exchange_rate=amount_info["exchange_rate"],
     )
     expense.splits = [Split(user_id=uid, share_paise=share) for uid, share in shares.items()]
     db.add(expense)
@@ -137,12 +172,15 @@ def edit_expense(
     group = get_group_for_member(group_id, current_user, db)
     expense = get_expense_in_group(expense_id, group, db)
     require_can_modify(expense, group, current_user)
-    paid_by, shares = validate_expense(data, group_id, current_user, db)
+    paid_by, amount_info, shares = validate_expense(data, group_id, current_user, db)
 
     expense.paid_by = paid_by
     expense.description = data.description
-    expense.amount_paise = data.amount_paise
+    expense.amount_paise = amount_info["total_paise"]
     expense.split_type = data.split_type
+    expense.currency = amount_info["currency"]
+    expense.original_amount_minor = amount_info["original_amount_minor"]
+    expense.exchange_rate = amount_info["exchange_rate"]
     # delete-orphan cascade removes the old splits when we replace the list
     expense.splits = [Split(user_id=uid, share_paise=share) for uid, share in shares.items()]
     db.commit()

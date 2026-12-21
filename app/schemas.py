@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 class UserCreate(BaseModel):
@@ -58,11 +58,32 @@ class SplitEntry(BaseModel):
 
 class ExpenseCreate(BaseModel):
     description: str = Field(min_length=1, max_length=255)
-    amount_paise: int = Field(gt=0, description="Total in paise. Rs 500 = 50000")
+    # INR expenses: send amount_paise (Rs 500 = 50000).
+    amount_paise: int | None = Field(default=None, gt=0, description="Total in paise (INR only)")
+    # Foreign-currency expenses: send currency + amount (e.g. USD and 10.50).
+    currency: str = Field(default="INR", pattern="^[A-Za-z]{3}$")
+    amount: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=2,
+        description="Total in the given currency, e.g. 10.50 (foreign currency only)",
+    )
     paid_by: int | None = None  # defaults to the logged-in user
     split_type: Literal["equal", "exact", "percentage"]
     # equal: optional (empty = all group members). exact/percentage: required.
     splits: list[SplitEntry] = []
+
+    @model_validator(mode="after")
+    def check_amount_fields(self):
+        if self.currency.upper() == "INR":
+            if self.amount_paise is None:
+                raise ValueError("amount_paise is required for INR expenses")
+            if self.amount is not None:
+                raise ValueError("Use amount_paise (not amount) for INR expenses")
+        else:
+            if self.amount is None:
+                raise ValueError("amount is required for foreign-currency expenses")
+            if self.amount_paise is not None:
+                raise ValueError("Use amount (not amount_paise) for foreign-currency expenses")
+        return self
 
 
 class SplitOut(BaseModel):
@@ -81,6 +102,9 @@ class ExpenseOut(BaseModel):
     description: str
     amount_paise: int
     split_type: str
+    currency: str
+    original_amount_minor: int | None
+    exchange_rate: Decimal | None
     created_at: datetime
     splits: list[SplitOut]
 
