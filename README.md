@@ -19,6 +19,7 @@ Built with **Python, FastAPI, SQLAlchemy and SQLite**, with JWT authentication a
 - Paginated expense history
 - **Currency conversion** using the free Frankfurter exchange-rate API (foreign amount to INR paise), with timeout, error handling and in-memory caching
 - Interactive API docs (Swagger UI) at `/docs`
+- Multi-currency expenses: foreign amounts are converted to INR using live exchange rates, and the original amount, currency and rate are stored
 
 ## Tech stack
 Python 3 · FastAPI · SQLAlchemy 2.0 · SQLite · Pydantic · PyJWT · passlib (bcrypt) · httpx · pytest
