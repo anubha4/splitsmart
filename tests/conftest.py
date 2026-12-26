@@ -4,6 +4,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.config import settings
 from app.database import Base, get_db
 from app.main import app
 
@@ -55,3 +56,9 @@ def make_user(client):
         return headers, user_id
 
     return _make_user
+
+
+@pytest.fixture(autouse=True)
+def rate_limiting_off_by_default(monkeypatch):
+    """Most tests create many users quickly. Rate-limit tests switch it back on."""
+    monkeypatch.setattr(settings, "rate_limit_enabled", False)

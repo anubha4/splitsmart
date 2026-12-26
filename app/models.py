@@ -93,3 +93,20 @@ class Split(Base):
     share_paise: Mapped[int] = mapped_column(Integer)  # how much this user owes
 
     expense: Mapped["Expense"] = relationship(back_populates="splits")
+
+
+class Payment(Base):
+    """A real-life payment between two members ("Rahul paid Simran back").
+
+    It does not change what was spent; it only reduces what is still owed.
+    """
+
+    __tablename__ = "payments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"), index=True)
+    from_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    to_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(String(255), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

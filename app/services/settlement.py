@@ -6,15 +6,24 @@ import heapq
 
 
 def net_balances(
-    paid: dict[int, int], owed: dict[int, int], member_ids: list[int]
+    paid: dict[int, int],
+    owed: dict[int, int],
+    member_ids: list[int],
+    payments_made: dict[int, int] | None = None,
+    payments_received: dict[int, int] | None = None,
 ) -> dict[int, int]:
-    """net = (what the person paid) - (what the person's share was).
+    """net = paid - share + (money they paid back) - (money they received back).
 
     net > 0  -> the group owes this person money (creditor)
     net < 0  -> this person owes the group money (debtor)
     The sum of all balances is always 0.
     """
-    return {uid: paid.get(uid, 0) - owed.get(uid, 0) for uid in member_ids}
+    made = payments_made or {}
+    received = payments_received or {}
+    return {
+        uid: paid.get(uid, 0) - owed.get(uid, 0) + made.get(uid, 0) - received.get(uid, 0)
+        for uid in member_ids
+    }
 
 
 def simplify_debts(balances: dict[int, int]) -> list[tuple[int, int, int]]:

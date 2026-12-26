@@ -9,7 +9,8 @@ from app.database import Base
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # keep the app's own loggers alive when migrations run inside the same process (tests)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Alembic compares this metadata with the real database to write migrations.
 target_metadata = Base.metadata

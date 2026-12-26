@@ -132,3 +132,22 @@ class ConversionOut(BaseModel):
     rate: Decimal
     amount_paise: int
     source: str = "Exchange rates: Frankfurter (frankfurter.dev)"
+
+
+# ---------- Payments (settling up) ----------
+class PaymentCreate(BaseModel):
+    to_user_id: int
+    amount_paise: int = Field(gt=0, description="Amount paid, in paise. Rs 500 = 50000")
+    note: str | None = Field(default=None, max_length=255)
+
+
+class PaymentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    group_id: int
+    from_user_id: int
+    to_user_id: int
+    amount_paise: int
+    note: str | None
+    created_at: datetime

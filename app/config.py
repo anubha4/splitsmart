@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
     database_url: str = "sqlite:///./splitsmart.db"
+    rate_limit_enabled: bool = True
+    log_level: str = "INFO"
 
     @model_validator(mode="after")
     def use_psycopg_driver_for_postgres(self):

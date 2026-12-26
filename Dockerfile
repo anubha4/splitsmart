@@ -21,4 +21,4 @@ EXPOSE 8000
 
 # On every start: bring the database schema up to date, then start the API.
 # Hosting platforms (like Render) provide the port in $PORT.
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips '*'"]

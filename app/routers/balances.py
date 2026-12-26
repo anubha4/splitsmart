@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
 from app.database import get_db
-from app.models import Expense, GroupMember, Split, User
+from app.models import Expense, GroupMember, Payment, Split, User
 from app.routers.groups import get_group_for_member
 from app.schemas import BalanceOut, SettlementOut
 from app.services.settlement import net_balances, simplify_debts
@@ -22,7 +22,7 @@ def load_group_balances(group_id: int, db: Session) -> tuple[dict[int, int], dic
     ).all()
     names = {user_id: name for user_id, name in members}
 
-    # Two aggregate queries: the database does the summing, not Python loops.
+    # Aggregate queries: the database does the summing, not Python loops.
     paid = dict(
         db.execute(
             select(Expense.paid_by, func.sum(Expense.amount_paise))
@@ -38,7 +38,22 @@ def load_group_balances(group_id: int, db: Session) -> tuple[dict[int, int], dic
             .group_by(Split.user_id)
         ).all()
     )
-    return net_balances(paid, owed, list(names)), names
+    payments_made = dict(
+        db.execute(
+            select(Payment.from_user_id, func.sum(Payment.amount_paise))
+            .where(Payment.group_id == group_id)
+            .group_by(Payment.from_user_id)
+        ).all()
+    )
+    payments_received = dict(
+        db.execute(
+            select(Payment.to_user_id, func.sum(Payment.amount_paise))
+            .where(Payment.group_id == group_id)
+            .group_by(Payment.to_user_id)
+        ).all()
+    )
+    balances = net_balances(paid, owed, list(names), payments_made, payments_received)
+    return balances, names
 
 
 @router.get("/balances", response_model=list[BalanceOut])
