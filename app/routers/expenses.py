@@ -37,9 +37,9 @@ def resolve_amount(data: ExpenseCreate) -> dict:
     try:
         rate, paise = convert_to_paise(data.amount, currency)
     except UnsupportedCurrency as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        raise HTTPException(status_code=400, detail=str(error)) from error
     except RateServiceUnavailable as error:
-        raise HTTPException(status_code=502, detail=str(error))
+        raise HTTPException(status_code=502, detail=str(error)) from error
 
     original_minor = int((data.amount * 100).to_integral_value())
     return {"total_paise": paise, "currency": currency,
@@ -85,7 +85,7 @@ def validate_expense(
     try:
         shares = calculate_shares(data, amount_info["total_paise"], member_ids)
     except SplitError as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
     outsiders = [uid for uid in shares if uid not in member_ids]
     if outsiders:

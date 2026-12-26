@@ -44,6 +44,6 @@ def ready(db: Session = Depends(get_db)):
     """Readiness: the app can also reach its database."""
     try:
         db.execute(text("SELECT 1"))
-    except SQLAlchemyError:
-        raise HTTPException(status_code=503, detail="Database unavailable")
+    except SQLAlchemyError as error:
+        raise HTTPException(status_code=503, detail="Database unavailable") from error
     return {"status": "ready", "database": "ok"}

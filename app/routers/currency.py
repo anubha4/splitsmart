@@ -24,9 +24,9 @@ def convert(
     try:
         rate, paise = convert_to_paise(amount, from_currency)
     except UnsupportedCurrency as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        raise HTTPException(status_code=400, detail=str(error)) from error
     except RateServiceUnavailable as error:
-        raise HTTPException(status_code=502, detail=str(error))
+        raise HTTPException(status_code=502, detail=str(error)) from error
 
     return ConversionOut(
         amount=amount,

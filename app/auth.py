@@ -40,7 +40,7 @@ def get_current_user(
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
         user_id = int(payload["sub"])
     except (jwt.PyJWTError, KeyError, ValueError):
-        raise credentials_error
+        raise credentials_error from None
 
     user = db.get(User, user_id)
     if user is None:

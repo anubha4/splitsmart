@@ -1,0 +1,24 @@
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["alembic/versions"]  # generated files
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I"]  # style errors, unused code, bugs, import order
+ignore = [
+    "B008",  # FastAPI's Depends(...) in default arguments is the intended pattern
+    "E501",  # long lines are not worth failing the build over
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["app"]
+
+[tool.coverage.report]
+show_missing = true
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+known-third-party = ["alembic"]  # the local alembic/ folder is not the library itself
