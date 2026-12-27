@@ -151,3 +151,27 @@ class PaymentOut(BaseModel):
     amount_paise: int
     note: str | None
     created_at: datetime
+
+
+# ---------- Group statistics ----------
+class MemberStats(BaseModel):
+    user_id: int
+    name: str
+    paid_paise: int   # money this person actually paid out
+    share_paise: int  # this person's share of all expenses
+
+
+class ExpenseBrief(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    description: str
+    amount_paise: int
+    paid_by: int
+
+
+class GroupStatsOut(BaseModel):
+    total_spent_paise: int
+    expense_count: int
+    members: list[MemberStats]
+    largest_expense: ExpenseBrief | None

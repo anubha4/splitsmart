@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SplitSmart</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Split<span>Smart</span></div>
+    <nav id="topnav" hidden>
+      <span id="whoami"></span>
+      <a href="/docs" target="_blank" rel="noopener">API docs</a>
+      <button id="logout" class="btn ghost">Log out</button>
+    </nav>
+  </header>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Login / register -->
+  <main id="auth-view" class="center">
+    <form id="auth-form" class="card auth-card">
+      <h1 id="auth-title">Welcome back</h1>
+      <p class="muted">Split expenses with friends, settle up with the fewest payments.</p>
+      <label id="name-row" hidden>Name
+        <input id="auth-name" autocomplete="name" maxlength="100">
+      </label>
+      <label>Email
+        <input id="auth-email" type="email" autocomplete="email" required>
+      </label>
+      <label>Password
+        <input id="auth-password" type="password" autocomplete="current-password" minlength="8" required>
+      </label>
+      <button class="btn primary" type="submit">Log in</button>
+      <p class="muted small"><a href="#" id="auth-toggle">New here? Create an account</a></p>
+    </form>
+  </main>
+
+  <!-- App -->
+  <div id="app-view" class="layout" hidden>
+    <aside class="sidebar">
+      <h2>Your groups</h2>
+      <ul id="group-list" class="group-list"></ul>
+      <form id="group-form" class="inline-form">
+        <input id="group-name" placeholder="New group name" maxlength="100" required>
+        <button class="btn primary" type="submit">Add</button>
+      </form>
+    </aside>
+
+    <main class="content">
+      <div id="empty-state" class="card empty">
+        <h2>Pick or create a group</h2>
+        <p class="muted">Groups hold your shared expenses, balances and payments.</p>
+      </div>
+
+      <div id="group-view" hidden>
+        <div class="row between wrap">
+          <h1 id="group-title"></h1>
+          <button id="add-expense-btn" class="btn primary">+ Add expense</button>
+        </div>
+
+        <section class="grid">
+          <div class="card">
+            <h3>Summary</h3>
+            <div id="stats"></div>
+          </div>
+          <div class="card">
+            <h3>Members</h3>
+            <ul id="members" class="plain-list"></ul>
+            <form id="member-form" class="inline-form">
+              <input id="member-email" type="email" placeholder="Add member by email" required>
+              <button class="btn" type="submit">Add</button>
+            </form>
+          </div>
+          <div class="card">
+            <h3>Balances</h3>
+            <ul id="balances" class="plain-list"></ul>
+          </div>
+          <div class="card">
+            <h3>Settle up</h3>
+            <ul id="settle" class="plain-list"></ul>
+            <p class="muted small">The fewest payments that clear every debt.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="row between wrap">
+            <h3>Expenses</h3>
+            <div class="filters">
+              <input id="search" type="search" placeholder="Search expenses">
+              <select id="sort" aria-label="Sort">
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="amount_high">Highest amount</option>
+                <option value="amount_low">Lowest amount</option>
+              </select>
+            </div>
+          </div>
+          <ul id="expenses" class="plain-list"></ul>
+          <div class="row between">
+            <span id="expense-count" class="muted small"></span>
+            <button id="load-more" class="btn ghost" hidden>Load more</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3>Payments made</h3>
+          <ul id="payments" class="plain-list"></ul>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Add expense dialog -->
+  <dialog id="expense-dialog">
+    <form id="expense-form" method="dialog" class="dialog-body">
+      <h2>Add expense</h2>
+      <label>Description
+        <input id="exp-description" maxlength="255" required>
+      </label>
+      <div class="two">
+        <label>Amount
+          <input id="exp-amount" inputmode="decimal" placeholder="0.00" required>
+        </label>
+        <label>Currency
+          <select id="exp-currency">
+            <option>INR</option><option>USD</option><option>EUR</option><option>GBP</option>
+          </select>
+        </label>
+      </div>
+      <label>Paid by
+        <select id="exp-payer"></select>
+      </label>
+      <label>Split
+        <select id="exp-split">
+          <option value="equal">Equally</option>
+          <option value="exact">Exact amounts (INR)</option>
+          <option value="percentage">By percentage</option>
+        </select>
+      </label>
+      <fieldset id="exp-people"><legend>Who shares it?</legend></fieldset>
+      <p id="exp-error" class="error" role="alert" hidden></p>
+      <div class="row end">
+        <button type="button" id="exp-cancel" class="btn ghost">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

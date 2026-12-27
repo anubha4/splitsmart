@@ -1,5 +1,8 @@
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth import get_current_user
@@ -139,21 +142,78 @@ def add_expense(
     return expense
 
 
+def escape_like(text: str) -> str:
+    """Make %, _ and \\ in a search text match themselves instead of acting as wildcards."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+SORT_ORDERS = {
+    "newest": (Expense.created_at.desc(), Expense.id.desc()),
+    "oldest": (Expense.created_at.asc(), Expense.id.asc()),
+    "amount_high": (Expense.amount_paise.desc(), Expense.id.desc()),
+    "amount_low": (Expense.amount_paise.asc(), Expense.id.asc()),
+}
+
+
 @router.get("", response_model=list[ExpenseOut])
 def list_expenses(
     group_id: int,
+    response: Response,
+    q: str | None = Query(None, max_length=100, description="Search in the description"),
+    paid_by: int | None = Query(None, description="Only expenses paid by this user id"),
+    min_amount_paise: int | None = Query(None, ge=0),
+    max_amount_paise: int | None = Query(None, ge=0),
+    date_from: date | None = Query(None, description="First day to include (YYYY-MM-DD, UTC)"),
+    date_to: date | None = Query(None, description="Last day to include (YYYY-MM-DD, UTC)"),
+    currency: str | None = Query(None, pattern="^[A-Za-z]{3}$"),
+    split_type: Literal["equal", "exact", "percentage"] | None = None,
+    sort: Literal["newest", "oldest", "amount_high", "amount_low"] = "newest",
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """List expenses with optional filters. The X-Total-Count header holds how many match."""
     get_group_for_member(group_id, current_user, db)
+
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status_code=422, detail="date_from must not be after date_to")
+    if (
+        min_amount_paise is not None
+        and max_amount_paise is not None
+        and min_amount_paise > max_amount_paise
+    ):
+        raise HTTPException(status_code=422, detail="min_amount_paise must not exceed max_amount_paise")
+
+    conditions = [Expense.group_id == group_id]
+    if q:
+        conditions.append(Expense.description.ilike(f"%{escape_like(q)}%", escape="\\"))
+    if paid_by is not None:
+        conditions.append(Expense.paid_by == paid_by)
+    if min_amount_paise is not None:
+        conditions.append(Expense.amount_paise >= min_amount_paise)
+    if max_amount_paise is not None:
+        conditions.append(Expense.amount_paise <= max_amount_paise)
+    if date_from:
+        conditions.append(
+            Expense.created_at >= datetime.combine(date_from, time.min, tzinfo=timezone.utc)
+        )
+    if date_to:  # include the whole last day
+        next_day = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=timezone.utc)
+        conditions.append(Expense.created_at < next_day)
+    if currency:
+        conditions.append(Expense.currency == currency.upper())
+    if split_type:
+        conditions.append(Expense.split_type == split_type)
+
+    total = db.scalar(select(func.count()).select_from(Expense).where(*conditions))
+    response.headers["X-Total-Count"] = str(total)
 
     stmt = (
         select(Expense)
-        .where(Expense.group_id == group_id)
+        .where(*conditions)
         .options(selectinload(Expense.splits))  # loads all splits in 1 extra query (no N+1)
-        .order_by(Expense.created_at.desc(), Expense.id.desc())
+        .order_by(*SORT_ORDERS[sort])
         .offset(skip)
         .limit(limit)
     )
