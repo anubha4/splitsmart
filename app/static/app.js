@@ -50,6 +50,44 @@ function debounce(fn, ms) {
   };
 }
 
+function initials(name) {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  const first = parts[0][0].toUpperCase();
+  return parts.length > 1 ? first + parts[parts.length - 1][0].toUpperCase() : first;
+}
+
+/* A coloured circle with the person's initials. The colour comes from the user id,
+   so the same person always gets the same colour. */
+function avatar(name, userId, small = false) {
+  return el("span", {
+    class: `avatar c${Math.abs(userId) % 8}${small ? " sm" : ""}`,
+    "aria-hidden": "true",
+  }, initials(name));
+}
+
+/* A friendly emoji picked from words in the description. Just for looks. */
+const ICON_RULES = [
+  [/movie|cinema|film|show|concert|party|game|park|club/i, "🎬"],
+  [/flight|airport|airline/i, "✈️"],
+  [/train|metro|railway/i, "🚆"],
+  [/cab|taxi|uber|ola|bus|auto|fuel|petrol|diesel|toll|parking|ride/i, "🚕"],
+  [/hotel|stay|hostel|room|rent|airbnb|resort|villa/i, "🏨"],
+  [/dinner|lunch|breakfast|food|meal|restaurant|cafe|pizza|snack|drink|coffee|tea|biryani|brunch|bar/i, "🍽️"],
+  [/shop|gift|cloth|mall|grocer|market|vegetable|mart/i, "🛍️"],
+  [/bill|electric|wifi|internet|recharge|water|gas|subscription|netflix|phone/i, "💡"],
+  [/ticket|entry|museum|trek|tour|safari/i, "🎟️"],
+];
+
+function iconFor(description) {
+  const rule = ICON_RULES.find(([pattern]) => pattern.test(description));
+  return rule ? rule[1] : "🧾";
+}
+
+function barLevel(amount, max) {
+  return Math.max(amount > 0 ? 1 : 0, Math.round((amount / max) * 10));
+}
+
 function formatPaise(paise) {
   const sign = paise < 0 ? "-" : "";
   const abs = Math.abs(paise);
@@ -225,6 +263,9 @@ async function startApp() {
   const { data } = await api("/auth/me");
   state.me = data;
   $("whoami").textContent = data.name;
+  const meAvatar = $("me-avatar");
+  meAvatar.className = `avatar sm c${Math.abs(data.id) % 8}`;
+  meAvatar.textContent = initials(data.name);
   $("auth-view").hidden = true;
   $("app-view").hidden = false;
   $("topnav").hidden = false;
@@ -245,11 +286,16 @@ async function loadGroups() {
 }
 
 function renderGroups() {
+  if (state.groups.length === 0) {
+    fill($("group-list"), el("li", { class: "muted small" }, "No groups yet. Create your first one below."));
+    return;
+  }
   fill(
     $("group-list"),
     state.groups.map((group) => el("li", {},
       el("button", {
         type: "button",
+        "data-initial": initials(group.name),
         "aria-current": group.id === state.groupId ? "true" : "false",
         onclick: () => selectGroup(group.id),
       }, group.name))),
@@ -308,56 +354,77 @@ function renderMembers() {
   fill(
     $("members"),
     state.group.members.map((member) => el("li", {},
-      el("div", { class: "item-main" },
-        el("div", { class: "item-title" }, member.name),
-        el("div", { class: "item-sub" }, member.email)),
-      member.id === state.group.created_by ? el("span", { class: "item-sub" }, "creator") : null)),
+      el("div", { class: "lead" },
+        avatar(member.name, member.id),
+        el("div", { class: "item-main" },
+          el("div", { class: "item-title" }, member.name),
+          el("div", { class: "item-sub" }, member.email))),
+      member.id === state.group.created_by ? el("span", { class: "chip" }, "creator") : null)),
   );
+}
+
+function heroStat(label, value, hint, big = false) {
+  return el("div", { class: big ? "hero-stat big" : "hero-stat" },
+    el("div", { class: "label" }, label),
+    el("div", { class: "value" }, value),
+    hint ? el("div", { class: "hint" }, hint) : null);
 }
 
 function renderStats(stats) {
   const biggest = stats.largest_expense;
   fill(
     $("stats"),
-    el("div", { class: "stat" }, formatPaise(stats.total_spent_paise)),
-    el("div", { class: "item-sub" }, `${stats.expense_count} expense${stats.expense_count === 1 ? "" : "s"} in total`),
-    biggest ? el("div", { class: "item-sub" }, `Biggest: ${biggest.description} (${formatPaise(biggest.amount_paise)})`) : null,
+    heroStat("Total spent", formatPaise(stats.total_spent_paise), null, true),
+    heroStat("Expenses", String(stats.expense_count)),
+    heroStat("Members", String(state.group.members.length)),
+    heroStat("Biggest", biggest ? formatPaise(biggest.amount_paise) : "–", biggest ? biggest.description : "No expenses yet"),
   );
 }
 
 function renderBalances(balances) {
+  const max = Math.max(1, ...balances.map((row) => Math.abs(row.balance_paise)));
   fill(
     $("balances"),
     balances.map((row) => {
       const kind = row.balance_paise > 0 ? "pos" : row.balance_paise < 0 ? "neg" : "zero";
       const words = row.balance_paise > 0 ? "gets back" : row.balance_paise < 0 ? "owes" : "settled up";
+      const level = barLevel(Math.abs(row.balance_paise), max);
       return el("li", {},
-        el("div", { class: "item-main" },
-          el("div", { class: "item-title" }, row.name),
-          el("div", { class: "item-sub" }, words)),
-        el("span", { class: kind }, formatPaise(Math.abs(row.balance_paise))));
+        el("div", { class: "lead" },
+          avatar(row.name, row.user_id),
+          el("div", { class: "item-main" },
+            el("div", { class: "item-title" }, row.name),
+            el("div", { class: "item-sub" }, words),
+            kind === "zero" ? null : el("div", { class: "bar" }, el("span", { class: `${kind} w${level}` })))),
+        el("span", { class: `pill ${kind}` }, formatPaise(Math.abs(row.balance_paise))));
     }),
   );
 }
 
 function renderSettle(steps) {
   if (steps.length === 0) {
-    fill($("settle"), el("li", {}, el("span", { class: "pos" }, "Everyone is settled up 🎉")));
+    fill($("settle"), el("li", { class: "settled" },
+      el("div", { class: "big" }, "🎉"),
+      el("strong", {}, "Everyone is settled up")));
     return;
   }
   fill(
     $("settle"),
     steps.map((step) => el("li", {},
-      el("div", { class: "item-main" },
-        el("div", { class: "item-title" }, `${step.from_name} pays ${step.to_name}`),
-        el("div", { class: "item-sub" }, formatPaise(step.amount_paise))),
+      el("div", { class: "lead" },
+        avatar(step.from_name, step.from_user_id, true),
+        el("span", { class: "arrow", "aria-hidden": "true" }, "→"),
+        avatar(step.to_name, step.to_user_id, true),
+        el("div", { class: "item-main" },
+          el("div", { class: "item-title" }, `${step.from_name} pays ${step.to_name}`),
+          el("div", { class: "item-sub" }, formatPaise(step.amount_paise)))),
       step.from_user_id === state.me.id
         ? el("button", {
           class: "btn small primary",
           type: "button",
           onclick: (event) => recordPayment(event.currentTarget, step),
         }, "Mark as paid")
-        : null)),
+        : el("span", { class: "pill plain" }, formatPaise(step.amount_paise)))),
   );
 }
 
@@ -378,7 +445,7 @@ async function recordPayment(button, step) {
 
 function renderPayments(payments) {
   if (payments.length === 0) {
-    fill($("payments"), el("li", {}, el("span", { class: "muted small" }, "No payments recorded yet")));
+    fill($("payments"), el("li", {}, el("span", { class: "muted small" }, "No payments recorded yet. When someone pays back, it shows up here.")));
     return;
   }
   fill(
@@ -386,12 +453,14 @@ function renderPayments(payments) {
     payments.map((payment) => {
       const canUndo = [payment.from_user_id, state.group.created_by].includes(state.me.id);
       return el("li", {},
-        el("div", { class: "item-main" },
-          el("div", { class: "item-title" },
-            `${memberName(payment.from_user_id)} paid ${memberName(payment.to_user_id)}`),
-          el("div", { class: "item-sub" }, formatDate(payment.created_at))),
+        el("div", { class: "lead" },
+          el("span", { class: "icon pay", "aria-hidden": "true" }, "💸"),
+          el("div", { class: "item-main" },
+            el("div", { class: "item-title" },
+              `${memberName(payment.from_user_id)} paid ${memberName(payment.to_user_id)}`),
+            el("div", { class: "item-sub" }, formatDate(payment.created_at)))),
         el("div", { class: "row" },
-          el("strong", {}, formatPaise(payment.amount_paise)),
+          el("span", { class: "amount-text" }, formatPaise(payment.amount_paise)),
           canUndo ? confirmButton("Undo", () => undoPayment(payment.id)) : null));
     }),
   );
@@ -431,16 +500,22 @@ function renderExpenses() {
       $("expenses"),
       state.expenses.map((expense) => {
         const canChange = [expense.paid_by, state.group.created_by].includes(state.me.id);
-        const foreign = expense.currency !== "INR" && expense.original_amount_minor != null
-          ? ` · ${expense.currency} ${(expense.original_amount_minor / 100).toFixed(2)} at ₹${Number(expense.exchange_rate).toFixed(2)}`
-          : "";
+        const foreign = expense.currency !== "INR" && expense.original_amount_minor != null;
         return el("li", {},
-          el("div", { class: "item-main" },
-            el("div", { class: "item-title" }, expense.description),
-            el("div", { class: "item-sub" },
-              `Paid by ${memberName(expense.paid_by)} · ${formatDate(expense.created_at)} · ${expense.split_type} split${foreign}`)),
+          el("div", { class: "lead" },
+            el("span", { class: "icon", "aria-hidden": "true" }, iconFor(expense.description)),
+            el("div", { class: "item-main" },
+              el("div", { class: "item-title" }, expense.description),
+              el("div", { class: "item-sub" },
+                `Paid by ${memberName(expense.paid_by)} · ${formatDate(expense.created_at)}`),
+              el("div", { class: "chips" },
+                el("span", { class: "chip" }, `${expense.split_type} split`),
+                foreign
+                  ? el("span", { class: "chip warm" },
+                    `${expense.currency} ${(expense.original_amount_minor / 100).toFixed(2)} at ₹${Number(expense.exchange_rate).toFixed(2)}`)
+                  : null))),
           el("div", { class: "row" },
-            el("strong", {}, formatPaise(expense.amount_paise)),
+            el("span", { class: "amount-text" }, formatPaise(expense.amount_paise)),
             canChange ? confirmButton("Delete", () => deleteExpense(expense.id)) : null));
       }),
     );
@@ -478,6 +553,7 @@ function buildPeopleRows() {
     state.group.members.map((member) => el("div", { class: "person-row" },
       el("label", {},
         el("input", { type: "checkbox", checked: true, "data-user": member.id }),
+        avatar(member.name, member.id, true),
         member.name),
       el("input", { class: "amount", inputmode: "decimal", "data-amount-for": member.id, hidden: true }))),
   );

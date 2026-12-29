@@ -3,92 +3,110 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SplitSmart</title>
+  <meta name="theme-color" content="#5b5bf0">
+  <meta name="description" content="SplitSmart: split group expenses and settle up with the fewest payments.">
+  <title>SplitSmart: split bills, not friendships</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">Split<span>Smart</span></div>
+    <a class="brand" href="/app/" aria-label="SplitSmart home">
+      <span class="logo">₹</span>
+      <span class="brand-name">Split<span>Smart</span></span>
+    </a>
     <nav id="topnav" hidden>
-      <span id="whoami"></span>
-      <a href="/docs" target="_blank" rel="noopener">API docs</a>
-      <button id="logout" class="btn ghost">Log out</button>
+      <span class="me"><span id="me-avatar" class="avatar" aria-hidden="true"></span><span id="whoami"></span></span>
+      <a class="link" href="/docs" target="_blank" rel="noopener">API docs</a>
+      <button id="logout" class="btn ghost small">Log out</button>
     </nav>
   </header>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <!-- Login / register -->
-  <main id="auth-view" class="center">
+  <main id="auth-view" class="auth-wrap">
+    <section class="auth-hero">
+      <p class="eyebrow">Shared expenses, simplified</p>
+      <h2 class="hero-title">Split bills.<br>Not friendships.</h2>
+      <ul class="feature-list">
+        <li><span class="feature-icon">⚡</span><span><strong>Any kind of split</strong><br>Equal, exact amounts or percentages</span></li>
+        <li><span class="feature-icon">🌍</span><span><strong>Multi-currency</strong><br>Spent in dollars? Converted with live rates</span></li>
+        <li><span class="feature-icon">🤝</span><span><strong>Fewest payments</strong><br>A smart algorithm settles everyone up</span></li>
+      </ul>
+    </section>
+
     <form id="auth-form" class="card auth-card">
       <h1 id="auth-title">Welcome back</h1>
-      <p class="muted">Split expenses with friends, settle up with the fewest payments.</p>
+      <p class="muted">Log in to see your groups and balances.</p>
       <label id="name-row" hidden>Name
-        <input id="auth-name" autocomplete="name" maxlength="100">
+        <input id="auth-name" autocomplete="name" maxlength="100" placeholder="Your name">
       </label>
       <label>Email
-        <input id="auth-email" type="email" autocomplete="email" required>
+        <input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" required>
       </label>
       <label>Password
-        <input id="auth-password" type="password" autocomplete="current-password" minlength="8" required>
+        <input id="auth-password" type="password" autocomplete="current-password" minlength="8" placeholder="At least 8 characters" required>
       </label>
-      <button class="btn primary" type="submit">Log in</button>
-      <p class="muted small"><a href="#" id="auth-toggle">New here? Create an account</a></p>
+      <button class="btn primary block" type="submit">Log in</button>
+      <p class="muted small center-text"><a href="#" id="auth-toggle">New here? Create an account</a></p>
     </form>
   </main>
 
   <!-- App -->
   <div id="app-view" class="layout" hidden>
     <aside class="sidebar">
-      <h2>Your groups</h2>
+      <h2 class="side-title">Your groups</h2>
       <ul id="group-list" class="group-list"></ul>
       <form id="group-form" class="inline-form">
         <input id="group-name" placeholder="New group name" maxlength="100" required>
-        <button class="btn primary" type="submit">Add</button>
+        <button class="btn primary" type="submit" aria-label="Create group">Add</button>
       </form>
     </aside>
 
     <main class="content">
       <div id="empty-state" class="card empty">
+        <div class="empty-icon">🧳</div>
         <h2>Pick or create a group</h2>
         <p class="muted">Groups hold your shared expenses, balances and payments.</p>
       </div>
 
       <div id="group-view" hidden>
-        <div class="row between wrap">
-          <h1 id="group-title"></h1>
-          <button id="add-expense-btn" class="btn primary">+ Add expense</button>
-        </div>
+        <section class="hero">
+          <div class="hero-top">
+            <div>
+              <p class="eyebrow light">Group</p>
+              <h1 id="group-title"></h1>
+            </div>
+            <button id="add-expense-btn" class="btn light">+ Add expense</button>
+          </div>
+          <div id="stats" class="hero-stats"></div>
+        </section>
 
         <section class="grid">
           <div class="card">
-            <h3>Summary</h3>
-            <div id="stats"></div>
+            <h3><span class="h-icon">⚖️</span>Balances</h3>
+            <ul id="balances" class="plain-list"></ul>
           </div>
           <div class="card">
-            <h3>Members</h3>
+            <h3><span class="h-icon">🤝</span>Settle up</h3>
+            <ul id="settle" class="plain-list"></ul>
+            <p class="muted small note">The fewest payments that clear every debt.</p>
+          </div>
+          <div class="card">
+            <h3><span class="h-icon">👥</span>Members</h3>
             <ul id="members" class="plain-list"></ul>
             <form id="member-form" class="inline-form">
               <input id="member-email" type="email" placeholder="Add member by email" required>
               <button class="btn" type="submit">Add</button>
             </form>
           </div>
-          <div class="card">
-            <h3>Balances</h3>
-            <ul id="balances" class="plain-list"></ul>
-          </div>
-          <div class="card">
-            <h3>Settle up</h3>
-            <ul id="settle" class="plain-list"></ul>
-            <p class="muted small">The fewest payments that clear every debt.</p>
-          </div>
         </section>
 
         <section class="card">
           <div class="row between wrap">
-            <h3>Expenses</h3>
+            <h3><span class="h-icon">🧾</span>Expenses</h3>
             <div class="filters">
-              <input id="search" type="search" placeholder="Search expenses">
+              <input id="search" type="search" placeholder="🔍 Search expenses" aria-label="Search expenses">
               <select id="sort" aria-label="Sort">
                 <option value="newest">Newest first</option>
                 <option value="oldest">Oldest first</option>
@@ -98,14 +116,14 @@
             </div>
           </div>
           <ul id="expenses" class="plain-list"></ul>
-          <div class="row between">
+          <div class="row between list-foot">
             <span id="expense-count" class="muted small"></span>
-            <button id="load-more" class="btn ghost" hidden>Load more</button>
+            <button id="load-more" class="btn ghost small" hidden>Load more</button>
           </div>
         </section>
 
         <section class="card">
-          <h3>Payments made</h3>
+          <h3><span class="h-icon">💸</span>Payments made</h3>
           <ul id="payments" class="plain-list"></ul>
         </section>
       </div>
@@ -114,36 +132,41 @@
 
   <!-- Add expense dialog -->
   <dialog id="expense-dialog">
-    <form id="expense-form" method="dialog" class="dialog-body">
-      <h2>Add expense</h2>
-      <label>Description
-        <input id="exp-description" maxlength="255" required>
-      </label>
-      <div class="two">
-        <label>Amount
-          <input id="exp-amount" inputmode="decimal" placeholder="0.00" required>
+    <form id="expense-form" method="dialog">
+      <div class="dialog-head">
+        <h2>Add an expense</h2>
+        <p>Who paid, how much, and who shares it.</p>
+      </div>
+      <div class="dialog-body">
+        <label>Description
+          <input id="exp-description" maxlength="255" placeholder="Dinner, cab, tickets…" required>
         </label>
-        <label>Currency
-          <select id="exp-currency">
-            <option>INR</option><option>USD</option><option>EUR</option><option>GBP</option>
+        <div class="two">
+          <label>Amount
+            <input id="exp-amount" inputmode="decimal" placeholder="0.00" required>
+          </label>
+          <label>Currency
+            <select id="exp-currency">
+              <option>INR</option><option>USD</option><option>EUR</option><option>GBP</option>
+            </select>
+          </label>
+        </div>
+        <label>Paid by
+          <select id="exp-payer"></select>
+        </label>
+        <label>Split
+          <select id="exp-split">
+            <option value="equal">Equally</option>
+            <option value="exact">Exact amounts (INR)</option>
+            <option value="percentage">By percentage</option>
           </select>
         </label>
-      </div>
-      <label>Paid by
-        <select id="exp-payer"></select>
-      </label>
-      <label>Split
-        <select id="exp-split">
-          <option value="equal">Equally</option>
-          <option value="exact">Exact amounts (INR)</option>
-          <option value="percentage">By percentage</option>
-        </select>
-      </label>
-      <fieldset id="exp-people"><legend>Who shares it?</legend></fieldset>
-      <p id="exp-error" class="error" role="alert" hidden></p>
-      <div class="row end">
-        <button type="button" id="exp-cancel" class="btn ghost">Cancel</button>
-        <button type="submit" class="btn primary">Save</button>
+        <fieldset id="exp-people"><legend>Who shares it?</legend></fieldset>
+        <p id="exp-error" class="error" role="alert" hidden></p>
+        <div class="row end">
+          <button type="button" id="exp-cancel" class="btn ghost">Cancel</button>
+          <button type="submit" class="btn primary">Save expense</button>
+        </div>
       </div>
     </form>
   </dialog>
