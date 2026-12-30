@@ -18,6 +18,7 @@ const state = {
   expenses: [],
   expenseTotal: 0,
   mode: "login",     // "login" or "register"
+  editing: null,     // the expense being edited, or null when adding a new one
 };
 
 /* ---------- small helpers ---------- */
@@ -206,13 +207,16 @@ function setMode(mode) {
   state.mode = mode;
   const registering = mode === "register";
   $("auth-title").textContent = registering ? "Create your account" : "Welcome back";
+  $("auth-sub").textContent = registering
+    ? "Start splitting in under a minute."
+    : "Sign in to pick up right where your group left off.";
   $("name-row").hidden = !registering;
   $("auth-name").required = registering;
   $("auth-password").autocomplete = registering ? "new-password" : "current-password";
-  $("auth-form").querySelector("button[type=submit]").textContent = registering ? "Sign up" : "Log in";
-  $("auth-toggle").textContent = registering
-    ? "Already have an account? Log in"
-    : "New here? Create an account";
+  $("auth-form").querySelector(".btn-label").textContent = registering ? "Create account" : "Sign in";
+  $("auth-switch-text").textContent = registering ? "Already have an account?" : "New to SplitSmart?";
+  $("auth-toggle").textContent = registering ? "Sign in" : "Create an account";
+  $("auth-error").hidden = true;
 }
 
 async function login(email, password) {
@@ -226,6 +230,7 @@ async function handleAuthSubmit(event) {
   const email = $("auth-email").value.trim();
   const password = $("auth-password").value;
   const button = event.submitter || $("auth-form").querySelector("button[type=submit]");
+  $("auth-error").hidden = true;
   await busy(button, async () => {
     try {
       if (state.mode === "register") {
@@ -238,7 +243,8 @@ async function handleAuthSubmit(event) {
       $("auth-password").value = "";
       await startApp();
     } catch (error) {
-      toast(error.message, true);
+      $("auth-error").textContent = error.message;
+      $("auth-error").hidden = false;
     }
   });
 }
@@ -308,6 +314,7 @@ function showGroupView(show) {
 }
 
 async function selectGroup(groupId) {
+  if (groupId !== state.groupId) resetFilters();
   state.groupId = groupId;
   renderGroups();
   showGroupView(true);
@@ -319,8 +326,50 @@ function memberName(userId) {
   return member ? member.name : `User ${userId}`;
 }
 
+const FILTER_FIELDS = ["f-payer", "f-min", "f-max", "f-from", "f-to", "f-currency", "f-split"];
+
+/* The filters the user has set, as URL parameters. Empty fields are left out. */
+function filterParams() {
+  const params = new URLSearchParams();
+  if ($("f-payer").value) params.set("paid_by", $("f-payer").value);
+  const min = parseRupeesToPaise($("f-min").value);
+  if (min !== null) params.set("min_amount_paise", min);
+  const max = parseRupeesToPaise($("f-max").value);
+  if (max !== null) params.set("max_amount_paise", max);
+  if ($("f-from").value) params.set("date_from", $("f-from").value);
+  if ($("f-to").value) params.set("date_to", $("f-to").value);
+  if ($("f-currency").value) params.set("currency", $("f-currency").value);
+  if ($("f-split").value) params.set("split_type", $("f-split").value);
+  return params;
+}
+
+function updateFilterBadge() {
+  const count = [...filterParams().keys()].length;
+  $("filter-count").textContent = String(count);
+  $("filter-count").hidden = count === 0;
+}
+
+function resetFilters() {
+  for (const id of FILTER_FIELDS) $(id).value = "";
+  $("search").value = "";
+  updateFilterBadge();
+}
+
+function fillPayerFilter() {
+  const chosen = $("f-payer").value;
+  fill(
+    $("f-payer"),
+    el("option", { value: "" }, "Anyone"),
+    state.group.members.map((member) => el("option", { value: member.id }, member.name)),
+  );
+  $("f-payer").value = state.group.members.some((m) => String(m.id) === chosen) ? chosen : "";
+}
+
 function expenseQuery(skip) {
-  const params = new URLSearchParams({ limit: PAGE_SIZE, skip, sort: $("sort").value });
+  const params = filterParams();
+  params.set("limit", PAGE_SIZE);
+  params.set("skip", skip);
+  params.set("sort", $("sort").value);
   const text = $("search").value.trim();
   if (text) params.set("q", text);
   return params.toString();
@@ -340,7 +389,9 @@ async function refreshGroup() {
     state.group = group.data;
     $("group-title").textContent = group.data.name;
     renderMembers();
+    fillPayerFilter();
     renderStats(stats.data);
+    renderSpending(stats.data);
     renderBalances(balances.data);
     renderSettle(settle.data);
     renderPayments(payments.data);
@@ -381,6 +432,56 @@ function renderStats(stats) {
   );
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svgEl(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  for (const child of children.flat()) if (child) node.append(child);
+  return node;
+}
+
+/* A donut chart drawn with SVG circles. The circle's circumference is about 100, so the
+   length of each coloured arc equals that person's percentage. No chart library needed. */
+function renderSpending(stats) {
+  const total = stats.total_spent_paise;
+  const payers = stats.members.filter((member) => member.paid_paise > 0);
+  if (total === 0 || payers.length === 0) {
+    fill($("spending"), el("p", { class: "muted small" }, "Add an expense to see who paid for what."));
+    return;
+  }
+
+  let used = 0;
+  const arcs = payers.map((member) => {
+    const percent = (member.paid_paise / total) * 100;
+    const arc = svgEl("circle", {
+      class: `slice c${member.user_id % 8}`,
+      cx: 21, cy: 21, r: 15.915,
+      "stroke-dasharray": `${percent.toFixed(3)} ${(100 - percent).toFixed(3)}`,
+      "stroke-dashoffset": (-used).toFixed(3),
+    });
+    used += percent;
+    return arc;
+  });
+
+  fill(
+    $("spending"),
+    el("div", { class: "donut-wrap" },
+      el("div", { class: "donut" },
+        svgEl("svg", { viewBox: "0 0 42 42", "aria-hidden": "true" },
+          svgEl("circle", { class: "track", cx: 21, cy: 21, r: 15.915 }), arcs),
+        el("div", { class: "donut-center" },
+          el("span", { class: "label" }, "Total"),
+          el("span", { class: "value" }, formatPaise(total)))),
+      el("ul", { class: "legend" },
+        payers.map((member) => el("li", {},
+          el("span", { class: `dot c${member.user_id % 8}` }),
+          el("span", { class: "who" }, member.name),
+          el("span", { class: "what" },
+            `${formatPaise(member.paid_paise)} · ${Math.round((member.paid_paise / total) * 100)}%`))))),
+  );
+}
+
 function renderBalances(balances) {
   const max = Math.max(1, ...balances.map((row) => Math.abs(row.balance_paise)));
   fill(
@@ -404,7 +505,7 @@ function renderBalances(balances) {
 function renderSettle(steps) {
   if (steps.length === 0) {
     fill($("settle"), el("li", { class: "settled" },
-      el("div", { class: "big" }, "🎉"),
+      el("div", { class: "big-emoji" }, "🎉"),
       el("strong", {}, "Everyone is settled up")));
     return;
   }
@@ -516,6 +617,9 @@ function renderExpenses() {
                   : null))),
           el("div", { class: "row" },
             el("span", { class: "amount-text" }, formatPaise(expense.amount_paise)),
+            canChange
+              ? el("button", { class: "btn small", type: "button", onclick: () => openExpenseDialog(expense) }, "Edit")
+              : null,
             canChange ? confirmButton("Delete", () => deleteExpense(expense.id)) : null));
       }),
     );
@@ -574,17 +678,61 @@ function updateSplitMode() {
   }
 }
 
-function openExpenseDialog() {
+function ensureCurrencyOption(code) {
+  const select = $("exp-currency");
+  if (![...select.options].some((option) => option.textContent === code)) {
+    select.append(el("option", {}, code));
+  }
+}
+
+/* Fill the form with an existing expense so it can be changed. */
+function prefillExpense(expense) {
+  const foreign = expense.currency !== "INR" && expense.original_amount_minor != null;
+  const shares = new Map(expense.splits.map((split) => [split.user_id, split.share_paise]));
+
+  $("exp-description").value = expense.description;
+  if (foreign) ensureCurrencyOption(expense.currency);
+  $("exp-currency").value = foreign ? expense.currency : "INR";
+  $("exp-amount").value = ((foreign ? expense.original_amount_minor : expense.amount_paise) / 100).toFixed(2);
+  $("exp-split").value = expense.split_type;
+  updateSplitMode();
+
+  for (const box of $("exp-people").querySelectorAll("input[type=checkbox]")) {
+    const userId = Number(box.dataset.user);
+    box.checked = shares.has(userId);
+    const input = $("exp-people").querySelector(`input[data-amount-for="${userId}"]`);
+    if (!shares.has(userId)) continue;
+    if (expense.split_type === "exact") input.value = (shares.get(userId) / 100).toFixed(2);
+    if (expense.split_type === "percentage") {
+      input.value = ((shares.get(userId) / expense.amount_paise) * 100).toFixed(2);
+    }
+  }
+
+  const notes = [];
+  if (expense.split_type === "percentage") {
+    notes.push("Percentages are worked out from the saved amounts, so check they add up to 100.");
+  }
+  if (foreign) notes.push("The amount is converted again at today's exchange rate.");
+  $("exp-note").textContent = notes.join(" ");
+  $("exp-note").hidden = notes.length === 0;
+}
+
+function openExpenseDialog(expense = null) {
+  state.editing = expense;
   $("expense-form").reset();
   $("exp-error").hidden = true;
+  $("exp-note").hidden = true;
+  $("dialog-title").textContent = expense ? "Edit expense" : "Add an expense";
+  $("exp-submit").textContent = expense ? "Save changes" : "Save expense";
   fill(
     $("exp-payer"),
     state.group.members.map((member) => el("option", {
       value: member.id,
-      selected: member.id === state.me.id,
+      selected: member.id === (expense ? expense.paid_by : state.me.id),
     }, member.name)),
   );
   buildPeopleRows();
+  if (expense) prefillExpense(expense);
   openDialog($("expense-dialog"));
 }
 
@@ -631,13 +779,16 @@ async function handleExpenseSubmit(event) {
   event.preventDefault();
   const errorBox = $("exp-error");
   errorBox.hidden = true;
-  const button = event.submitter || $("expense-form").querySelector("button[type=submit]");
+  const button = event.submitter || $("exp-submit");
   await busy(button, async () => {
     try {
       const body = collectExpense();
-      await api(`/groups/${state.groupId}/expenses`, { method: "POST", body });
+      const editing = state.editing;
+      const path = `/groups/${state.groupId}/expenses${editing ? `/${editing.id}` : ""}`;
+      await api(path, { method: editing ? "PUT" : "POST", body });
       closeDialog($("expense-dialog"));
-      toast("Expense added");
+      state.editing = null;
+      toast(editing ? "Expense updated" : "Expense added");
       await refreshGroup();
     } catch (error) {
       errorBox.textContent = error.message;
@@ -691,7 +842,7 @@ function bindEvents() {
   $("logout").addEventListener("click", logout);
   $("group-form").addEventListener("submit", handleGroupSubmit);
   $("member-form").addEventListener("submit", handleMemberSubmit);
-  $("add-expense-btn").addEventListener("click", openExpenseDialog);
+  $("add-expense-btn").addEventListener("click", () => openExpenseDialog());
   $("expense-form").addEventListener("submit", handleExpenseSubmit);
   $("exp-cancel").addEventListener("click", () => closeDialog($("expense-dialog")));
   $("exp-split").addEventListener("change", updateSplitMode);
@@ -699,6 +850,30 @@ function bindEvents() {
   $("search").addEventListener("input", debounce(() => loadExpenses(true), 300));
   $("sort").addEventListener("change", () => loadExpenses(true));
   $("load-more").addEventListener("click", () => loadExpenses(false));
+
+  // filters panel
+  $("filter-toggle").addEventListener("click", () => {
+    const panel = $("filter-panel");
+    panel.hidden = !panel.hidden;
+    $("filter-toggle").setAttribute("aria-expanded", String(!panel.hidden));
+  });
+  const applyFilters = debounce(() => { updateFilterBadge(); loadExpenses(true); }, 300);
+  for (const id of FILTER_FIELDS) {
+    $(id).addEventListener("input", applyFilters);
+    $(id).addEventListener("change", applyFilters);
+  }
+  $("f-clear").addEventListener("click", () => {
+    for (const id of FILTER_FIELDS) $(id).value = "";
+    updateFilterBadge();
+    loadExpenses(true);
+  });
+
+  // light / dark mode
+  $("theme-toggle").addEventListener("click", () => {
+    const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    try { localStorage.setItem("splitsmart_theme", next); } catch (error) { /* private mode */ }
+  });
 }
 
 async function init() {
