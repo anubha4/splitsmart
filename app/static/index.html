@@ -130,11 +130,17 @@
         </div>
 
         <div id="group-view" hidden>
+          <div class="greeting">
+            <h2 id="greeting-text"></h2>
+            <p id="greeting-sub" class="muted"></p>
+          </div>
+
           <section class="hero">
             <div class="hero-top">
               <div>
                 <p class="eyebrow light">Group</p>
                 <h1 id="group-title"></h1>
+                <div id="hero-members" class="avatar-stack" aria-label="Group members"></div>
               </div>
               <button id="add-expense-btn" class="btn light" type="button">
                 <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -144,97 +150,131 @@
             <div id="stats" class="hero-stats"></div>
           </section>
 
-          <section class="grid">
-            <div class="card">
-              <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M6 20h12M5 7h14"/><path d="m5 7-3 7a3 3 0 0 0 6 0L5 7zM19 7l-3 7a3 3 0 0 0 6 0l-3-7z"/></svg></span>Balances</h3>
-              <ul id="balances" class="plain-list"></ul>
-            </div>
-            <div class="card">
-              <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg></span>Settle up</h3>
-              <ul id="settle" class="plain-list"></ul>
-              <p class="muted small note">The fewest payments that clear every debt.</p>
-            </div>
-            <div class="card">
-              <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v9h9"/></svg></span>Who paid</h3>
-              <div id="spending"></div>
-            </div>
-            <div class="card">
+          <section id="me-summary" class="me-summary" aria-live="polite"></section>
+
+          <nav class="tabs" role="tablist" aria-label="Group sections">
+            <button class="tab" role="tab" type="button" data-tab="overview" aria-selected="true">Overview</button>
+            <button class="tab" role="tab" type="button" data-tab="expenses" aria-selected="false">Expenses <span id="tab-expense-count" class="count" hidden></span></button>
+            <button class="tab" role="tab" type="button" data-tab="payments" aria-selected="false">Payments</button>
+            <button class="tab" role="tab" type="button" data-tab="members" aria-selected="false">Members</button>
+          </nav>
+
+          <!-- Overview -->
+          <div id="tab-overview" class="tab-panel">
+            <section class="grid">
+              <div class="card">
+                <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M6 20h12M5 7h14"/><path d="m5 7-3 7a3 3 0 0 0 6 0L5 7zM19 7l-3 7a3 3 0 0 0 6 0l-3-7z"/></svg></span>Balances</h3>
+                <ul id="balances" class="plain-list"></ul>
+              </div>
+              <div class="card">
+                <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg></span>Settle up</h3>
+                <ul id="settle" class="plain-list"></ul>
+                <p class="muted small note">The fewest payments that clear every debt.</p>
+              </div>
+              <div class="card">
+                <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v9h9"/></svg></span>Who paid</h3>
+                <div id="spending"></div>
+              </div>
+              <div class="card">
+                <div class="row between">
+                  <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6"/></svg></span>Recent activity</h3>
+                  <button id="see-all" class="btn ghost small" type="button">See all</button>
+                </div>
+                <ul id="recent" class="plain-list"></ul>
+              </div>
+            </section>
+          </div>
+
+          <!-- Expenses -->
+          <div id="tab-expenses" class="tab-panel" hidden>
+            <section class="card">
+              <div class="row between wrap">
+                <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6"/></svg></span>All expenses</h3>
+                <div class="filters">
+                  <span class="field search">
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    <input id="search" type="search" placeholder="Search expenses" aria-label="Search expenses">
+                  </span>
+                  <select id="sort" aria-label="Sort">
+                    <option value="newest">Newest first</option>
+                    <option value="oldest">Oldest first</option>
+                    <option value="amount_high">Highest amount</option>
+                    <option value="amount_low">Lowest amount</option>
+                  </select>
+                  <button id="filter-toggle" class="btn small" type="button" aria-expanded="false" aria-controls="filter-panel">
+                    Filters <span id="filter-count" class="count" hidden></span>
+                  </button>
+                </div>
+              </div>
+              <div id="filter-panel" class="filter-panel" hidden>
+                <label>Paid by
+                  <select id="f-payer"><option value="">Anyone</option></select>
+                </label>
+                <label>Min amount (₹)
+                  <input id="f-min" inputmode="decimal" placeholder="0">
+                </label>
+                <label>Max amount (₹)
+                  <input id="f-max" inputmode="decimal" placeholder="Any">
+                </label>
+                <label>From
+                  <input id="f-from" type="date">
+                </label>
+                <label>To
+                  <input id="f-to" type="date">
+                </label>
+                <label>Currency
+                  <select id="f-currency">
+                    <option value="">All</option><option>INR</option><option>USD</option><option>EUR</option><option>GBP</option>
+                  </select>
+                </label>
+                <label>Split type
+                  <select id="f-split">
+                    <option value="">Any</option>
+                    <option value="equal">Equal</option>
+                    <option value="exact">Exact</option>
+                    <option value="percentage">Percentage</option>
+                  </select>
+                </label>
+                <button id="f-clear" class="btn ghost small" type="button">Clear filters</button>
+              </div>
+              <ul id="expenses" class="plain-list"></ul>
+              <div class="row between list-foot">
+                <span id="expense-count" class="muted small"></span>
+                <button id="load-more" class="btn ghost small" type="button" hidden>Load more</button>
+              </div>
+            </section>
+          </div>
+
+          <!-- Payments -->
+          <div id="tab-payments" class="tab-panel" hidden>
+            <section class="card">
+              <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg></span>Payments made</h3>
+              <ul id="payments" class="plain-list"></ul>
+            </section>
+          </div>
+
+          <!-- Members -->
+          <div id="tab-members" class="tab-panel" hidden>
+            <section class="card">
               <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14.5a5 5 0 0 1 4.5 5"/></svg></span>Members</h3>
               <ul id="members" class="plain-list"></ul>
               <form id="member-form" class="inline-form">
-                <input id="member-email" type="email" placeholder="Add member by email" required>
-                <button class="btn" type="submit">Add</button>
+                <input id="member-email" type="email" placeholder="Invite a friend by email" required>
+                <button class="btn primary" type="submit">Add</button>
               </form>
-            </div>
-          </section>
-
-          <section class="card">
-            <div class="row between wrap">
-              <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6"/></svg></span>Expenses</h3>
-              <div class="filters">
-                <span class="field search">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                  <input id="search" type="search" placeholder="Search expenses" aria-label="Search expenses">
-                </span>
-                <select id="sort" aria-label="Sort">
-                  <option value="newest">Newest first</option>
-                  <option value="oldest">Oldest first</option>
-                  <option value="amount_high">Highest amount</option>
-                  <option value="amount_low">Lowest amount</option>
-                </select>
-                <button id="filter-toggle" class="btn small" type="button" aria-expanded="false" aria-controls="filter-panel">
-                  Filters <span id="filter-count" class="count" hidden></span>
-                </button>
-              </div>
-            </div>
-            <div id="filter-panel" class="filter-panel" hidden>
-              <label>Paid by
-                <select id="f-payer"><option value="">Anyone</option></select>
-              </label>
-              <label>Min amount (₹)
-                <input id="f-min" inputmode="decimal" placeholder="0">
-              </label>
-              <label>Max amount (₹)
-                <input id="f-max" inputmode="decimal" placeholder="Any">
-              </label>
-              <label>From
-                <input id="f-from" type="date">
-              </label>
-              <label>To
-                <input id="f-to" type="date">
-              </label>
-              <label>Currency
-                <select id="f-currency">
-                  <option value="">All</option><option>INR</option><option>USD</option><option>EUR</option><option>GBP</option>
-                </select>
-              </label>
-              <label>Split type
-                <select id="f-split">
-                  <option value="">Any</option>
-                  <option value="equal">Equal</option>
-                  <option value="exact">Exact</option>
-                  <option value="percentage">Percentage</option>
-                </select>
-              </label>
-              <button id="f-clear" class="btn ghost small" type="button">Clear filters</button>
-            </div>
-            <ul id="expenses" class="plain-list"></ul>
-            <div class="row between list-foot">
-              <span id="expense-count" class="muted small"></span>
-              <button id="load-more" class="btn ghost small" type="button" hidden>Load more</button>
-            </div>
-          </section>
-
-          <section class="card">
-            <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg></span>Payments made</h3>
-            <ul id="payments" class="plain-list"></ul>
-          </section>
+              <p class="muted small note">They need a SplitSmart account first. Ask them to sign up, then add their email here.</p>
+            </section>
+          </div>
         </div>
       </main>
     </div>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <button id="fab" class="fab" type="button" aria-label="Add expense" hidden>
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
 
   <!-- ============ Add expense dialog ============ -->
   <dialog id="expense-dialog">

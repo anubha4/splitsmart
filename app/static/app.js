@@ -19,6 +19,8 @@ const state = {
   expenseTotal: 0,
   mode: "login",     // "login" or "register"
   editing: null,     // the expense being edited, or null when adding a new one
+  tab: "overview",
+  totals: {},        // last total shown per group, so the number counts up from it
 };
 
 /* ---------- small helpers ---------- */
@@ -87,6 +89,44 @@ function iconFor(description) {
 
 function barLevel(amount, max) {
   return Math.max(amount > 0 ? 1 : 0, Math.round((amount / max) * 10));
+}
+
+function greeting() {
+  const hour = new Date().getHours();
+  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+}
+
+function dayLabel(text) {
+  const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const days = Math.round((startOfDay(new Date()) - startOfDay(parseServerDate(text))) / 86400000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return formatDate(text);
+}
+
+/* Counts a number up (or down) to its new value, so changes catch the eye. */
+function countUp(node, from, to) {
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduce || from === to || typeof requestAnimationFrame !== "function") {
+    node.textContent = formatPaise(to);
+    return;
+  }
+  let started = null;
+  const step = (now) => {
+    if (started === null) started = now;
+    const progress = Math.min(1, (now - started) / 700);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    node.textContent = formatPaise(Math.round(from + (to - from) * eased));
+    if (progress < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/* Grey shimmering placeholders shown while a group loads. */
+function skeletonRows(count) {
+  return Array.from({ length: count }, () => el("li", { class: "skel-row", "aria-hidden": "true" },
+    el("span", { class: "skel round" }),
+    el("span", { class: "skel line" })));
 }
 
 function formatPaise(paise) {
@@ -311,10 +351,27 @@ function renderGroups() {
 function showGroupView(show) {
   $("group-view").hidden = !show;
   $("empty-state").hidden = show;
+  $("fab").hidden = !show;
+}
+
+function showTab(name) {
+  state.tab = name;
+  for (const button of document.querySelectorAll(".tab")) {
+    button.setAttribute("aria-selected", String(button.dataset.tab === name));
+  }
+  for (const panel of document.querySelectorAll(".tab-panel")) {
+    panel.hidden = panel.id !== `tab-${name}`;
+  }
 }
 
 async function selectGroup(groupId) {
-  if (groupId !== state.groupId) resetFilters();
+  if (groupId !== state.groupId) {
+    resetFilters();
+    showTab("overview");
+    for (const id of ["balances", "settle", "recent", "expenses", "payments"]) {
+      fill($(id), skeletonRows(id === "balances" ? 3 : 2));
+    }
+  }
   state.groupId = groupId;
   renderGroups();
   showGroupView(true);
@@ -378,27 +435,78 @@ function expenseQuery(skip) {
 async function refreshGroup() {
   const groupId = state.groupId;
   try {
-    const [group, stats, balances, settle, payments] = await Promise.all([
+    const [group, stats, balances, settle, payments, recent] = await Promise.all([
       api(`/groups/${groupId}`),
       api(`/groups/${groupId}/stats`),
       api(`/groups/${groupId}/balances`),
       api(`/groups/${groupId}/settle`),
       api(`/groups/${groupId}/payments?limit=20`),
+      api(`/groups/${groupId}/expenses?limit=5`),
     ]);
     if (groupId !== state.groupId) return;  // the user already switched to another group
     state.group = group.data;
     $("group-title").textContent = group.data.name;
+    $("greeting-text").textContent = `${greeting()}, ${state.me.name.split(" ")[0]} 👋`;
+    $("greeting-sub").textContent = `Here is where ${group.data.name} stands today.`;
     renderMembers();
+    renderHeroMembers();
     fillPayerFilter();
     renderStats(stats.data);
+    renderMeSummary(balances.data, settle.data);
     renderSpending(stats.data);
     renderBalances(balances.data);
     renderSettle(settle.data);
     renderPayments(payments.data);
+    renderRecent(recent.data);
+    $("tab-expense-count").textContent = String(stats.data.expense_count);
+    $("tab-expense-count").hidden = stats.data.expense_count === 0;
     await loadExpenses(true);
   } catch (error) {
     toast(error.message, true);
   }
+}
+
+/* Overlapping avatars of everyone in the group. */
+function renderHeroMembers() {
+  const members = state.group.members;
+  const shown = members.slice(0, 5);
+  fill(
+    $("hero-members"),
+    shown.map((member) => avatar(member.name, member.id, true)),
+    members.length > shown.length ? el("span", { class: "avatar sm more" }, `+${members.length - shown.length}`) : null,
+  );
+}
+
+/* The most useful thing on the page: what do *I* owe, or what am I owed? */
+function renderMeSummary(balances, steps) {
+  const mine = balances.find((row) => row.user_id === state.me.id);
+  const net = mine ? mine.balance_paise : 0;
+  let kind = "zero";
+  let title = "You're all settled up";
+  let detail = "Nothing to pay or collect right now.";
+  let emoji = "✅";
+  if (net > 0) {
+    kind = "pos";
+    title = "You are owed";
+    emoji = "💰";
+    detail = steps.filter((step) => step.to_user_id === state.me.id)
+      .map((step) => `${step.from_name} ${formatPaise(step.amount_paise)}`).join("  ·  ");
+  } else if (net < 0) {
+    kind = "neg";
+    title = "You owe";
+    emoji = "💸";
+    detail = steps.filter((step) => step.from_user_id === state.me.id)
+      .map((step) => `Pay ${step.to_name} ${formatPaise(step.amount_paise)}`).join("  ·  ");
+  }
+  fill(
+    $("me-summary"),
+    el("div", { class: `summary-card ${kind}` },
+      el("span", { class: "summary-icon", "aria-hidden": "true" }, emoji),
+      el("div", { class: "summary-text" },
+        el("div", { class: "summary-title" }, title),
+        net === 0 ? null : el("div", { class: "summary-amount" }, formatPaise(Math.abs(net))),
+        el("div", { class: "item-sub" }, detail))),
+  );
 }
 
 function renderMembers() {
@@ -423,13 +531,17 @@ function heroStat(label, value, hint, big = false) {
 
 function renderStats(stats) {
   const biggest = stats.largest_expense;
+  const total = stats.total_spent_paise;
+  const from = state.totals[state.groupId] ?? 0;
+  state.totals[state.groupId] = total;
   fill(
     $("stats"),
-    heroStat("Total spent", formatPaise(stats.total_spent_paise), null, true),
+    heroStat("Total spent", formatPaise(from), null, true),
     heroStat("Expenses", String(stats.expense_count)),
     heroStat("Members", String(state.group.members.length)),
     heroStat("Biggest", biggest ? formatPaise(biggest.amount_paise) : "–", biggest ? biggest.description : "No expenses yet"),
   );
+  countUp($("stats").querySelector(".hero-stat.big .value"), from, total);
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -479,7 +591,23 @@ function renderSpending(stats) {
           el("span", { class: "who" }, member.name),
           el("span", { class: "what" },
             `${formatPaise(member.paid_paise)} · ${Math.round((member.paid_paise / total) * 100)}%`))))),
+    renderPaidVsShare(stats),
   );
+}
+
+/* For each person: what they paid next to what their fair share was. */
+function renderPaidVsShare(stats) {
+  const max = Math.max(1, ...stats.members.flatMap((member) => [member.paid_paise, member.share_paise]));
+  return el("div", { class: "paid-share" },
+    el("h4", {}, "Paid vs fair share"),
+    stats.members.map((member) => el("div", { class: "ps-row" },
+      el("div", { class: "ps-name" }, member.name),
+      el("div", { class: "bar" }, el("span", { class: `paid w${barLevel(member.paid_paise, max)}` })),
+      el("div", { class: "bar" }, el("span", { class: `share w${barLevel(member.share_paise, max)}` })),
+      el("div", { class: "item-sub" }, `Paid ${formatPaise(member.paid_paise)} · Share ${formatPaise(member.share_paise)}`))),
+    el("div", { class: "ps-legend" },
+      el("span", {}, el("i", { class: "swatch paid" }), "Paid"),
+      el("span", {}, el("i", { class: "swatch share" }), "Fair share")));
 }
 
 function renderBalances(balances) {
@@ -593,36 +721,54 @@ async function loadExpenses(reset) {
   }
 }
 
+function expenseRow(expense, withActions) {
+  const canChange = withActions && [expense.paid_by, state.group.created_by].includes(state.me.id);
+  const foreign = expense.currency !== "INR" && expense.original_amount_minor != null;
+  return el("li", { class: "expense" },
+    el("div", { class: "lead" },
+      el("span", { class: "icon", "aria-hidden": "true" }, iconFor(expense.description)),
+      el("div", { class: "item-main" },
+        el("div", { class: "item-title" }, expense.description),
+        el("div", { class: "item-sub" },
+          `Paid by ${memberName(expense.paid_by)} · ${formatDate(expense.created_at)}`),
+        el("div", { class: "chips" },
+          el("span", { class: "chip" }, `${expense.split_type} split`),
+          foreign
+            ? el("span", { class: "chip warm" },
+              `${expense.currency} ${(expense.original_amount_minor / 100).toFixed(2)} at ₹${Number(expense.exchange_rate).toFixed(2)}`)
+            : null))),
+    el("div", { class: "row" },
+      el("span", { class: "amount-text" }, formatPaise(expense.amount_paise)),
+      canChange
+        ? el("button", { class: "btn small", type: "button", onclick: () => openExpenseDialog(expense) }, "Edit")
+        : null,
+      canChange ? confirmButton("Delete", () => deleteExpense(expense.id)) : null));
+}
+
+function renderRecent(expenses) {
+  if (expenses.length === 0) {
+    fill($("recent"), el("li", {}, el("span", { class: "muted small" }, "Nothing here yet. Add the first expense to get going.")));
+    return;
+  }
+  fill($("recent"), expenses.map((expense) => expenseRow(expense, false)));
+}
+
 function renderExpenses() {
   if (state.expenses.length === 0) {
     fill($("expenses"), el("li", {}, el("span", { class: "muted small" }, "No expenses found")));
   } else {
-    fill(
-      $("expenses"),
-      state.expenses.map((expense) => {
-        const canChange = [expense.paid_by, state.group.created_by].includes(state.me.id);
-        const foreign = expense.currency !== "INR" && expense.original_amount_minor != null;
-        return el("li", {},
-          el("div", { class: "lead" },
-            el("span", { class: "icon", "aria-hidden": "true" }, iconFor(expense.description)),
-            el("div", { class: "item-main" },
-              el("div", { class: "item-title" }, expense.description),
-              el("div", { class: "item-sub" },
-                `Paid by ${memberName(expense.paid_by)} · ${formatDate(expense.created_at)}`),
-              el("div", { class: "chips" },
-                el("span", { class: "chip" }, `${expense.split_type} split`),
-                foreign
-                  ? el("span", { class: "chip warm" },
-                    `${expense.currency} ${(expense.original_amount_minor / 100).toFixed(2)} at ₹${Number(expense.exchange_rate).toFixed(2)}`)
-                  : null))),
-          el("div", { class: "row" },
-            el("span", { class: "amount-text" }, formatPaise(expense.amount_paise)),
-            canChange
-              ? el("button", { class: "btn small", type: "button", onclick: () => openExpenseDialog(expense) }, "Edit")
-              : null,
-            canChange ? confirmButton("Delete", () => deleteExpense(expense.id)) : null));
-      }),
-    );
+    const byDate = ["newest", "oldest"].includes($("sort").value);
+    let lastLabel = null;
+    const rows = [];
+    for (const expense of state.expenses) {
+      const label = dayLabel(expense.created_at);
+      if (byDate && label !== lastLabel) {
+        rows.push(el("li", { class: "date-head" }, label));
+        lastLabel = label;
+      }
+      rows.push(expenseRow(expense, true));
+    }
+    fill($("expenses"), rows);
   }
   $("expense-count").textContent = `Showing ${state.expenses.length} of ${state.expenseTotal}`;
   $("load-more").hidden = state.expenses.length >= state.expenseTotal;
@@ -867,6 +1013,13 @@ function bindEvents() {
     updateFilterBadge();
     loadExpenses(true);
   });
+
+  // tabs, "see all" link and the floating add button (phones)
+  for (const button of document.querySelectorAll(".tab")) {
+    button.addEventListener("click", () => showTab(button.dataset.tab));
+  }
+  $("see-all").addEventListener("click", () => showTab("expenses"));
+  $("fab").addEventListener("click", () => openExpenseDialog());
 
   // light / dark mode
   $("theme-toggle").addEventListener("click", () => {
