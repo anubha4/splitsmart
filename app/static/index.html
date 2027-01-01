@@ -161,28 +161,36 @@
 
           <!-- Overview -->
           <div id="tab-overview" class="tab-panel">
-            <section class="grid">
-              <div class="card">
-                <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M6 20h12M5 7h14"/><path d="m5 7-3 7a3 3 0 0 0 6 0L5 7zM19 7l-3 7a3 3 0 0 0 6 0l-3-7z"/></svg></span>Balances</h3>
-                <ul id="balances" class="plain-list"></ul>
-              </div>
-              <div class="card">
-                <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg></span>Settle up</h3>
-                <ul id="settle" class="plain-list"></ul>
-                <p class="muted small note">The fewest payments that clear every debt.</p>
-              </div>
-              <div class="card">
-                <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v9h9"/></svg></span>Who paid</h3>
-                <div id="spending"></div>
-              </div>
-              <div class="card">
-                <div class="row between">
-                  <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6"/></svg></span>Recent activity</h3>
-                  <button id="see-all" class="btn ghost small" type="button">See all</button>
+            <div class="cols">
+              <div class="col">
+                <div class="card">
+                  <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M6 20h12M5 7h14"/><path d="m5 7-3 7a3 3 0 0 0 6 0L5 7zM19 7l-3 7a3 3 0 0 0 6 0l-3-7z"/></svg></span>Balances</h3>
+                  <ul id="balances" class="plain-list"></ul>
                 </div>
-                <ul id="recent" class="plain-list"></ul>
+                <div id="settle-card" class="card">
+                  <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg></span>Settle up</h3>
+                  <ul id="settle" class="plain-list"></ul>
+                  <p class="muted small note">The fewest payments that clear every debt.</p>
+                </div>
+                <div class="card">
+                  <div class="row between">
+                    <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6"/></svg></span>Recent activity</h3>
+                    <button id="see-all" class="btn ghost small" type="button">See all</button>
+                  </div>
+                  <ul id="recent" class="plain-list"></ul>
+                </div>
               </div>
-            </section>
+              <div class="col">
+                <div class="card">
+                  <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v9h9"/></svg></span>Who paid</h3>
+                  <div id="spending"></div>
+                </div>
+                <div class="card">
+                  <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>Spending this week</h3>
+                  <div id="timeline"></div>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- Expenses -->
@@ -264,6 +272,16 @@
               </form>
               <p class="muted small note">They need a SplitSmart account first. Ask them to sign up, then add their email here.</p>
             </section>
+            <section class="card">
+              <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/></svg></span>Invite friends</h3>
+              <p class="muted small">Copy a ready-made message and send it on WhatsApp, Telegram or anywhere.</p>
+              <button id="copy-invite" class="btn primary" type="button">Copy invite message</button>
+            </section>
+            <section id="danger-zone" class="card danger-zone" hidden>
+              <h3><span class="h-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></span>Danger zone</h3>
+              <p class="muted small">Deleting a group removes all of its expenses, payments and history for everyone. This cannot be undone.</p>
+              <div id="delete-group-slot"></div>
+            </section>
           </div>
         </div>
       </main>
@@ -287,6 +305,14 @@
         <label>Description
           <input id="exp-description" maxlength="255" placeholder="Dinner, cab, tickets…" required>
         </label>
+        <div id="quick-chips" class="quick-chips" aria-label="Quick picks">
+          <button type="button" class="chip-btn" data-fill="Food">🍽️ Food</button>
+          <button type="button" class="chip-btn" data-fill="Cab">🚕 Cab</button>
+          <button type="button" class="chip-btn" data-fill="Stay">🏨 Stay</button>
+          <button type="button" class="chip-btn" data-fill="Movies">🎬 Movies</button>
+          <button type="button" class="chip-btn" data-fill="Shopping">🛍️ Shopping</button>
+          <button type="button" class="chip-btn" data-fill="Bills">💡 Bills</button>
+        </div>
         <div class="two">
           <label>Amount
             <input id="exp-amount" inputmode="decimal" placeholder="0.00" required>

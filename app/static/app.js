@@ -21,6 +21,7 @@ const state = {
   editing: null,     // the expense being edited, or null when adding a new one
   tab: "overview",
   totals: {},        // last total shown per group, so the number counts up from it
+  settled: {},       // was each group fully settled the last time we looked?
 };
 
 /* ---------- small helpers ---------- */
@@ -435,13 +436,14 @@ function expenseQuery(skip) {
 async function refreshGroup() {
   const groupId = state.groupId;
   try {
-    const [group, stats, balances, settle, payments, recent] = await Promise.all([
+    const [group, stats, balances, settle, payments, recent, week] = await Promise.all([
       api(`/groups/${groupId}`),
       api(`/groups/${groupId}/stats`),
       api(`/groups/${groupId}/balances`),
       api(`/groups/${groupId}/settle`),
       api(`/groups/${groupId}/payments?limit=20`),
       api(`/groups/${groupId}/expenses?limit=5`),
+      api(`/groups/${groupId}/expenses?limit=100`),
     ]);
     if (groupId !== state.groupId) return;  // the user already switched to another group
     state.group = group.data;
@@ -450,10 +452,12 @@ async function refreshGroup() {
     $("greeting-sub").textContent = `Here is where ${group.data.name} stands today.`;
     renderMembers();
     renderHeroMembers();
+    renderDangerZone();
     fillPayerFilter();
     renderStats(stats.data);
     renderMeSummary(balances.data, settle.data);
     renderSpending(stats.data);
+    renderTimeline(week.data);
     renderBalances(balances.data);
     renderSettle(settle.data);
     renderPayments(payments.data);
@@ -464,6 +468,106 @@ async function refreshGroup() {
   } catch (error) {
     toast(error.message, true);
   }
+}
+
+/* Only the person who created a group may delete it. */
+function renderDangerZone() {
+  const isCreator = state.group.created_by === state.me.id;
+  $("danger-zone").hidden = !isCreator;
+  fill($("delete-group-slot"), isCreator ? confirmButton("Delete this group", deleteGroup) : null);
+}
+
+async function deleteGroup() {
+  try {
+    await api(`/groups/${state.groupId}`, { method: "DELETE" });
+    toast("Group deleted");
+    state.groupId = null;
+    state.group = null;
+    await loadGroups();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function copyInvite() {
+  const message = `Hey! I'm splitting "${state.group.name}" on SplitSmart. Sign up here and I'll add you: ${window.location.origin}/app/`;
+  try {
+    await navigator.clipboard.writeText(message);
+    toast("Invite message copied");
+  } catch (error) {
+    toast(`Could not copy automatically. Here it is: ${message}`, true);
+  }
+}
+
+/* Bars for the last seven days, drawn with SVG. Tap or hover a bar to see its amount. */
+function renderTimeline(expenses) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(today);
+    date.setDate(today.getDate() - (6 - index));
+    return { date, key: date.toDateString(), total: 0 };
+  });
+  const byKey = new Map(days.map((day) => [day.key, day]));
+  for (const expense of expenses) {
+    const when = parseServerDate(expense.created_at);
+    const day = byKey.get(new Date(when.getFullYear(), when.getMonth(), when.getDate()).toDateString());
+    if (day) day.total += expense.amount_paise;
+  }
+
+  const weekTotal = days.reduce((sum, day) => sum + day.total, 0);
+  if (weekTotal === 0) {
+    fill($("timeline"), el("p", { class: "muted small" }, "No spending in the last 7 days."));
+    return;
+  }
+
+  const max = Math.max(...days.map((day) => day.total));
+  const bars = days.flatMap((day, index) => {
+    const x = 14 + index * 38;
+    const height = day.total === 0 ? 3 : Math.max(6, Math.round((day.total / max) * 78));
+    const label = day.date.toLocaleDateString("en-IN", { weekday: "short" });
+    const classes = ["tbar", index === 6 ? "today" : "", day.total === 0 ? "empty" : ""].join(" ").trim();
+    return [
+      svgEl("rect", { class: classes, x, y: 100 - height, width: 26, height, rx: 8 },
+        svgEl("title", {}, `${label}: ${formatPaise(day.total)}`)),
+      day.total > 0
+        ? svgEl("text", { class: "tval", x: x + 13, y: 100 - height - 5, "text-anchor": "middle" },
+          `₹${Math.round(day.total / 100).toLocaleString("en-IN")}`)
+        : null,
+      svgEl("text", { class: "tlabel", x: x + 13, y: 118, "text-anchor": "middle" }, label),
+    ];
+  });
+
+  const chart = svgEl("svg", { class: "timeline-svg", viewBox: "0 0 280 126", role: "img",
+    "aria-label": "Spending per day for the last seven days" }, bars);
+  fill(
+    $("timeline"),
+    el("div", { class: "timeline-total" }, el("strong", {}, formatPaise(weekTotal)), " in the last 7 days"),
+    chart,
+  );
+}
+
+/* A short burst of confetti, for the moment a group becomes fully settled. */
+function burstConfetti() {
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduce) return;
+  const box = el("div", { class: "confetti", "aria-hidden": "true" },
+    Array.from({ length: 18 }, (_, index) => el("i", { class: `piece p${index % 6}` })));
+  document.body.append(box);
+  setTimeout(() => box.remove(), 2800);
+}
+
+function trackSettled(steps) {
+  const settledNow = steps.length === 0 && (state.totals[state.groupId] ?? 0) > 0;
+  const before = state.settled[state.groupId];
+  state.settled[state.groupId] = settledNow;
+  if (settledNow && before === false) burstConfetti();
+}
+
+function scrollToSettle() {
+  showTab("overview");
+  const card = $("settle-card");
+  if (card.scrollIntoView) card.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 /* Overlapping avatars of everyone in the group. */
@@ -479,6 +583,21 @@ function renderHeroMembers() {
 
 /* The most useful thing on the page: what do *I* owe, or what am I owed? */
 function renderMeSummary(balances, steps) {
+  // A brand-new group: invite the user to add the first expense instead of showing zeros.
+  if ((state.totals[state.groupId] ?? 0) === 0) {
+    fill(
+      $("me-summary"),
+      el("div", { class: "summary-card cta" },
+        el("span", { class: "summary-icon", "aria-hidden": "true" }, "🧾"),
+        el("div", { class: "summary-text" },
+          el("div", { class: "summary-title" }, "No expenses yet"),
+          el("div", { class: "item-sub" }, "Add your first expense and SplitSmart does the maths.")),
+        el("div", { class: "summary-actions" },
+          el("button", { class: "btn primary", type: "button", onclick: () => openExpenseDialog() }, "Add the first expense"))),
+    );
+    return;
+  }
+
   const mine = balances.find((row) => row.user_id === state.me.id);
   const net = mine ? mine.balance_paise : 0;
   let kind = "zero";
@@ -505,7 +624,10 @@ function renderMeSummary(balances, steps) {
       el("div", { class: "summary-text" },
         el("div", { class: "summary-title" }, title),
         net === 0 ? null : el("div", { class: "summary-amount" }, formatPaise(Math.abs(net))),
-        el("div", { class: "item-sub" }, detail))),
+        el("div", { class: "item-sub" }, detail)),
+      el("div", { class: "summary-actions" },
+        net < 0 ? el("button", { class: "btn primary", type: "button", onclick: scrollToSettle }, "See who to pay") : null,
+        el("button", { class: net < 0 ? "btn" : "btn primary", type: "button", onclick: () => openExpenseDialog() }, "+ Add expense"))),
   );
 }
 
@@ -631,6 +753,7 @@ function renderBalances(balances) {
 }
 
 function renderSettle(steps) {
+  trackSettled(steps);
   if (steps.length === 0) {
     fill($("settle"), el("li", { class: "settled" },
       el("div", { class: "big-emoji" }, "🎉"),
@@ -870,6 +993,7 @@ function openExpenseDialog(expense = null) {
   $("exp-note").hidden = true;
   $("dialog-title").textContent = expense ? "Edit expense" : "Add an expense";
   $("exp-submit").textContent = expense ? "Save changes" : "Save expense";
+  $("quick-chips").hidden = Boolean(expense);
   fill(
     $("exp-payer"),
     state.group.members.map((member) => el("option", {
@@ -1020,6 +1144,16 @@ function bindEvents() {
   }
   $("see-all").addEventListener("click", () => showTab("expenses"));
   $("fab").addEventListener("click", () => openExpenseDialog());
+
+  // quick picks in the expense dialog, and the invite button
+  $("quick-chips").addEventListener("click", (event) => {
+    const chip = event.target.closest("button[data-fill]");
+    if (chip) {
+      $("exp-description").value = chip.dataset.fill;
+      $("exp-description").focus();
+    }
+  });
+  $("copy-invite").addEventListener("click", copyInvite);
 
   // light / dark mode
   $("theme-toggle").addEventListener("click", () => {

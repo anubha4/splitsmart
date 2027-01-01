@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
 from app.database import get_db
-from app.models import Group, GroupMember, User
+from app.models import Group, GroupMember, Payment, User
 from app.schemas import GroupCreate, GroupOut, GroupSummary, MemberAdd
 
 router = APIRouter(prefix="/groups", tags=["groups"])
@@ -98,3 +98,22 @@ def add_member(
     db.commit()
     db.refresh(group)
     return serialize_group(group)
+
+
+@router.delete("/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_group(
+    group_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Delete a group and everything in it. Only the person who created it may do this."""
+    group = get_group_for_member(group_id, current_user, db)
+    if group.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="Only the group creator can delete the group")
+
+    # Members, expenses and splits are removed by the ORM cascade. Payments have no such
+    # relationship on Group, so they are removed first (otherwise the foreign key would block it).
+    db.execute(delete(Payment).where(Payment.group_id == group_id))
+    db.delete(group)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
